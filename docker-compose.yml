@@ -1,0 +1,64 @@
+services:
+  vllm:
+    image: ${IMAGE:-vllm/vllm-openai:nightly}
+    container_name: ${CONTAINER_NAME:-nemochonk-nano-vllm}
+    restart: unless-stopped
+    ipc: host
+    network_mode: host
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    volumes:
+      - ${MODEL_DIR:-~/models/nemochonk-openuncensored}:/model:ro
+    command:
+      - /model
+      - --served-model-name
+      - ${SERVED_MODEL_NAME:-nemochonk-nano}
+      - --host
+      - ${HOST:-0.0.0.0}
+      - --port
+      - ${PORT:-8000}
+      - --tokenizer-mode
+      - mistral
+      - --config-format
+      - mistral
+      - --tensor-parallel-size
+      - "1"
+      - --gpu-memory-utilization
+      - ${GPU_MEMORY_UTILIZATION:-0.65}
+      - --max-model-len
+      - ${MAX_MODEL_LEN:-262144}
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - mistral
+      - --reasoning-parser
+      - mistral
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":3}'
+
+  open-webui:
+    profiles: ["ui"]
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: nemochonk-open-webui
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - vllm
+    environment:
+      - PORT=${WEBUI_PORT:-8080}
+      - OPENAI_API_BASE_URL=http://127.0.0.1:${PORT:-8000}/v1
+      - OPENAI_API_KEY=${API_KEY:-EMPTY}
+    volumes:
+      - open-webui-data:/app/backend/data
+
+volumes:
+  open-webui-data:

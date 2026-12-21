@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+
+BASE_URL="http://127.0.0.1:${PORT}"
+AUTH_HEADER=()
+if [[ -n "$API_KEY" ]]; then
+  AUTH_HEADER=(-H "Authorization: Bearer ${API_KEY}")
+fi
+
+echo "=== 1. Health & Model List ==="
+curl -fsS "${BASE_URL}/health" >/dev/null
+echo "[OK] /health returned 200"
+
+MODELS_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/models")"
+python3 -c '
+import json, sys
+expected = sys.argv[1]
+data = json.load(sys.stdin)
+ids = [m["id"] for m in data.get("data", [])]
+assert expected in ids, f"Expected {expected} in {ids}"
+print(f"[OK] /v1/models advertises: {ids}")
+' "$SERVED_MODEL_NAME" <<< "$MODELS_JSON"
+
+echo "=== 2. Chat + Reasoning + Speed Check ==="
+T0="$(python3 -c 'import time; print(time.time())')"
+RESP_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d "{
+    \"model\": \"${SERVED_MODEL_NAME}\",
+    \"messages\": [{\"role\": \"user\", \"content\": \"Write a concise Python function to check if a number is prime, and explain its time complexity in one sentence.\"}],
+    \"reasoning_effort\": \"low\",
+    \"temperature\": 1.0,
+    \"top_p\": 1.0,
+    \"min_p\": 0.005,
+    \"max_tokens\": 1024
+  }")"
+T1="$(python3 -c 'import time; print(time.time())')"
+
+python3 -c '
+import json, sys
+t0, t1 = float(sys.argv[1]), float(sys.argv[2])
+r = json.load(sys.stdin)
+choice = r["choices"][0]
+msg = choice["message"]
+usage = r.get("usage", {})
+comp_toks = usage.get("completion_tokens", 0)
+dt = max(t1 - t0, 1e-6)
+tps = comp_toks / dt
+reasoning = msg.get("reasoning") or msg.get("reasoning_content") or ""
+content = msg.get("content") or ""
+finish_reason = choice.get("finish_reason")
+has_reasoning = "yes" if reasoning.strip() else "no"
+assert content.strip(), "Empty content in chat response"
+print(f"[OK] Completion finished ({finish_reason}): {comp_toks} tokens in {dt:.2f}s (~{tps:.1f} tok/s end-to-end)")
+print(f"     Reasoning present: {has_reasoning} ({len(reasoning)} chars)")
+print(f"     Preview: {content.strip().splitlines()[0][:100]}")
+' "$T0" "$T1" <<< "$RESP_JSON"
+
+echo "=== 3. Tool Calling Check ==="
+TOOL_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d "{
+    \"model\": \"${SERVED_MODEL_NAME}\",
+    \"messages\": [{\"role\": \"user\", \"content\": \"Use the get_weather tool to check the weather in Tokyo.\"}],
+    \"tools\": [{
+      \"type\": \"function\",
+      \"function\": {
+        \"name\": \"get_weather\",
+        \"description\": \"Return current weather for a city.\",
+        \"parameters\": {
+          \"type\": \"object\",
+          \"properties\": {\"city\": {\"type\": \"string\"}},
+          \"required\": [\"city\"]
+        }
+      }
+    }],
+    \"reasoning_effort\": \"low\",
+    \"temperature\": 1.0,
+    \"top_p\": 1.0,
+    \"min_p\": 0.005,
+    \"max_tokens\": 512
+  }")"
+
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+c = r["choices"][0]
+finish_reason = c.get("finish_reason")
+assert finish_reason == "tool_calls", f"Expected finish_reason=tool_calls, got {finish_reason}"
+tcs = c["message"].get("tool_calls") or []
+assert len(tcs) >= 1 and tcs[0]["function"]["name"] == "get_weather", tcs
+fn_name = tcs[0]["function"]["name"]
+args = json.loads(tcs[0]["function"]["arguments"])
+assert "city" in args, args
+print(f"[OK] Tool calling verified: {fn_name}({args})")
+' <<< "$TOOL_JSON"
+
+echo "=== ALL CHECKS PASSED ==="
