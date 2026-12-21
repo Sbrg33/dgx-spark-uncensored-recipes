@@ -5,17 +5,17 @@ set -euo pipefail
 # shellcheck source=common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-for cmd in git cargo uv nvcc; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "ERROR: Required build tool '$cmd' not found in PATH." >&2
-    if [[ "$cmd" == "uv" ]]; then
-      echo "Install uv with: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
-    elif [[ "$cmd" == "cargo" ]]; then
-      echo "Install Rust (>= 1.88) with: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
-    fi
-    exit 1
-  fi
+MISSING_TOOLS=()
+for cmd in git cargo uv nvcc protoc cmake ninja pkg-config; do
+  command -v "$cmd" >/dev/null 2>&1 || MISSING_TOOLS+=("$cmd")
 done
+if (( ${#MISSING_TOOLS[@]} > 0 )); then
+  echo "ERROR: Missing required build tool(s): ${MISSING_TOOLS[*]}" >&2
+  echo "  Ubuntu/DGX OS system packages: sudo apt-get update && sudo apt-get install -y build-essential protobuf-compiler cmake ninja-build pkg-config libssl-dev liburing-dev" >&2
+  echo "  Install uv:   curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
+  echo "  Install Rust: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
+  exit 1
+fi
 
 mkdir -p "$FLARE_ROOT"
 cd "$FLARE_ROOT"
@@ -40,10 +40,10 @@ fi
 
 (
   cd "$FLARE_ROOT/recipes"
-  # uv sync pulls ignition[prepare] + flare-heliopause (NVIDIA/hyperflare-inference@main),
-  # flashinfer-python (local-inference-lab/flashinfer@main), and pinned PyTorch cu132 / CUDA deps.
+  # Match upstream scripts/dev_env.py build env so flashinfer-python builds cleanly without pip isolation issues.
+  export BUILD_NVEP=0
+  export FLASHINFER_BUILD_NO_PIP=1
   if [[ -d .venv && -f scripts/dev_env.py ]]; then
-    uv sync
     .venv/bin/python scripts/dev_env.py upgrade
   else
     uv sync

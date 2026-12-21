@@ -81,9 +81,25 @@ if [[ -n "$DRAFT_HEAD_QUANT" && "$DRAFT_HEAD_QUANT" != "none" ]]; then
   EXPORT_ARGS+=(--draft-head-quantization "$DRAFT_HEAD_QUANT")
 fi
 
+LOG_FILE="$FLARE_ROOT/export-${FLARE_MODE}.log"
 echo "=== Exporting HyperFlare core (upstream main): FLARE_MODE=$FLARE_MODE (GDP=$GDP_QUANT, MTP k=$MTP_DRAFT_TOKENS, draft_head=$DRAFT_HEAD_QUANT) ==="
-exec systemd-run --user --wait --pipe --collect \
+systemd-run --user --wait --pipe --collect \
   --property=LimitMEMLOCK=infinity \
   --setenv="PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:48" \
   --setenv="PYTHONUNBUFFERED=1" \
-  "${EXPORT_ARGS[@]}"
+  "${EXPORT_ARGS[@]}" | tee "$LOG_FILE"
+
+# Record the exact exported core path for this FLARE_MODE so hyperflare-start.sh
+# never mixes OPT1/OPT2a/OPT3 cores or other HyperFlare models.
+EXPORTED_ENTRY="$(awk '/^Exported cache entry: / { sub(/^Exported cache entry: /, ""); path=$0 } END { print path }' "$LOG_FILE")"
+if [[ -n "$EXPORTED_ENTRY" ]]; then
+  if [[ -d "$EXPORTED_ENTRY" && -f "$EXPORTED_ENTRY/model.safetensors" ]]; then
+    CORE_FILE="$EXPORTED_ENTRY/model.safetensors"
+  else
+    CORE_FILE="$EXPORTED_ENTRY"
+  fi
+  printf '%s\n' "$CORE_FILE" > "$FLARE_ROOT/core-${FLARE_MODE}.path"
+  echo "[OK] Recorded exported core for FLARE_MODE=$FLARE_MODE: $CORE_FILE"
+else
+  echo "[WARN] Could not parse 'Exported cache entry:' from export output; hyperflare-start.sh will fall back to cache discovery." >&2
+fi

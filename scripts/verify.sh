@@ -38,7 +38,7 @@ RESP_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
     \"temperature\": 1.0,
     \"top_p\": 1.0,
     \"min_p\": 0.005,
-    \"max_tokens\": 1024
+    \"max_tokens\": 4096
   }")"
 T1="$(python3 -c 'import time; print(time.time())')"
 
@@ -84,7 +84,7 @@ TOOL_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
     \"temperature\": 1.0,
     \"top_p\": 1.0,
     \"min_p\": 0.005,
-    \"max_tokens\": 512
+    \"max_tokens\": 1024
   }")"
 
 python3 -c '

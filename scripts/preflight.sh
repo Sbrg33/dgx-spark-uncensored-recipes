@@ -81,13 +81,13 @@ else
 fi
 
 MISSING_FLARE=()
-for tool in git cargo uv nvcc systemd-run; do
+for tool in git cargo uv nvcc protoc cmake ninja pkg-config systemd-run; do
   command -v "$tool" >/dev/null 2>&1 || MISSING_FLARE+=("$tool")
 done
 if (( ${#MISSING_FLARE[@]} == 0 )); then
-  ok "NVIDIA HyperFlare build tools present (git, cargo, uv, nvcc, systemd-run)"
+  ok "NVIDIA HyperFlare build tools present (git, cargo, uv, nvcc, protoc, cmake, ninja, pkg-config, systemd-run)"
 else
-  warn "Missing HyperFlare build tool(s): ${MISSING_FLARE[*]} (only needed for NVIDIA HyperFlare; vLLM Docker does not need them)"
+  warn "Missing HyperFlare build tool(s): ${MISSING_FLARE[*]} (only needed for NVIDIA HyperFlare; install system deps with: sudo apt-get install -y build-essential protobuf-compiler cmake ninja-build pkg-config libssl-dev liburing-dev)"
 fi
 
 echo "=== Summary: ${FAIL} failure(s), ${WARN} warning(s) ==="

@@ -11,3 +11,5 @@ if systemctl --user is-active --quiet "${FLARE_SERVICE}.service" 2>/dev/null; th
 else
   echo "${FLARE_SERVICE}.service is not running."
 fi
+
+rm -f "$FLARE_ROOT/.api_key"
