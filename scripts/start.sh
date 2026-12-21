@@ -4,6 +4,14 @@ set -euo pipefail
 # shellcheck source=common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
+# Enforce mutual exclusion with NVIDIA HyperFlare on shared 128 GB unified memory.
+if [[ "${FORCE:-0}" != "1" ]] && command -v systemctl >/dev/null 2>&1; then
+  if systemctl --user is-active --quiet "${FLARE_SERVICE}.service" 2>/dev/null; then
+    echo "ERROR: HyperFlare service '${FLARE_SERVICE}.service' is currently running. Stop it first with ./scripts/hyperflare-stop.sh (or set FORCE=1)." >&2
+    exit 1
+  fi
+fi
+
 if [[ ! -f "$MODEL_DIR/params.json" || ! -f "$MODEL_DIR/tekken.json" ]]; then
   echo "ERROR: Model checkpoint not found in $MODEL_DIR." >&2
   echo "Run ./scripts/download.sh first (or set MODEL_DIR in .env)." >&2
@@ -43,8 +51,9 @@ if [[ "$TEXT_ONLY" == "1" ]]; then
   VLLM_ARGS+=(--language-model-only)
 fi
 
+DOCKER_ENV_ARGS=(-e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True)
 if [[ -n "$API_KEY" ]]; then
-  VLLM_ARGS+=(--api-key "$API_KEY")
+  DOCKER_ENV_ARGS+=(-e "VLLM_API_KEY=${API_KEY}")
 fi
 
 echo "Starting $CONTAINER_NAME ($IMAGE)..."
@@ -60,12 +69,12 @@ docker run -d \
   --network host \
   --ulimit memlock=-1 \
   --ulimit stack=67108864 \
-  -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+  "${DOCKER_ENV_ARGS[@]}" \
   -v "$MODEL_DIR":/model:ro \
   "$IMAGE" \
   "${VLLM_ARGS[@]}" >/dev/null
 
-echo "Waiting for vLLM health endpoint on http://127.0.0.1:${PORT}/health (usually 60–180s)..."
+echo "Waiting for vLLM health endpoint on http://${PROBE_HOST}:${PORT}/health (usually 60–180s)..."
 MAX_WAIT=360
 ELAPSED=0
 while (( ELAPSED < MAX_WAIT )); do
@@ -74,8 +83,8 @@ while (( ELAPSED < MAX_WAIT )); do
     docker logs --tail 60 "$CONTAINER_NAME" >&2 || true
     exit 1
   fi
-  if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
-    echo "[OK] vLLM is ready at http://127.0.0.1:${PORT}/v1 (model: ${SERVED_MODEL_NAME}) in ${ELAPSED}s!"
+  if curl -fsS --max-time 5 "http://${PROBE_HOST}:${PORT}/health" >/dev/null 2>&1; then
+    echo "[OK] vLLM is ready at http://${PROBE_HOST}:${PORT}/v1 (model: ${SERVED_MODEL_NAME}) in ${ELAPSED}s!"
     echo "Follow logs with: docker logs -f $CONTAINER_NAME"
     exit 0
   fi

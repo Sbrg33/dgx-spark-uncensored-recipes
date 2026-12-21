@@ -4,20 +4,20 @@ set -euo pipefail
 # shellcheck source=common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-BASE_URL="http://127.0.0.1:${PORT}"
+BASE_URL="http://${PROBE_HOST}:${PORT}"
 AUTH_HEADER=()
 if [[ -n "$API_KEY" ]]; then
   AUTH_HEADER=(-H "Authorization: Bearer ${API_KEY}")
 fi
 
 echo "=== 1. Endpoint & Model List ==="
-if curl -fsS "${BASE_URL}/health" >/dev/null 2>&1; then
+if curl -fsS --max-time 15 "${AUTH_HEADER[@]}" "${BASE_URL}/health" >/dev/null 2>&1; then
   echo "[OK] /health returned 200"
 else
   echo "[INFO] /health not exposed on this engine (checking /v1/models directly)"
 fi
 
-MODELS_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/models")"
+MODELS_JSON="$(curl -fsS --max-time 15 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/models")"
 python3 -c '
 import json, sys
 expected = sys.argv[1]
@@ -29,7 +29,7 @@ print(f"[OK] /v1/models advertises: {ids}")
 
 echo "=== 2. Chat + Reasoning + Speed Check ==="
 T0="$(python3 -c 'import time; print(time.time())')"
-RESP_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
+RESP_JSON="$(curl -fsS --max-time 300 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
   -H 'Content-Type: application/json' \
   -d "{
     \"model\": \"${SERVED_MODEL_NAME}\",
@@ -56,14 +56,18 @@ reasoning = msg.get("reasoning") or msg.get("reasoning_content") or ""
 content = msg.get("content") or ""
 finish_reason = choice.get("finish_reason")
 has_reasoning = "yes" if reasoning.strip() else "no"
-assert content.strip(), "Empty content in chat response"
+assert content.strip(), f"Empty content in chat response (finish_reason={finish_reason})"
 print(f"[OK] Completion finished ({finish_reason}): {comp_toks} tokens in {dt:.2f}s (~{tps:.1f} tok/s end-to-end)")
 print(f"     Reasoning present: {has_reasoning} ({len(reasoning)} chars)")
+if finish_reason == "length":
+    print("[WARN] Chat completion hit max_tokens truncation (finish_reason=length)")
+if not reasoning.strip():
+    print("[WARN] No separate reasoning field returned (check reasoning parser configuration)")
 print(f"     Preview: {content.strip().splitlines()[0][:100]}")
 ' "$T0" "$T1" <<< "$RESP_JSON"
 
 echo "=== 3. Tool Calling Check ==="
-TOOL_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
+TOOL_JSON="$(curl -fsS --max-time 300 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
   -H 'Content-Type: application/json' \
   -d "{
     \"model\": \"${SERVED_MODEL_NAME}\",
@@ -84,7 +88,7 @@ TOOL_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
     \"temperature\": 1.0,
     \"top_p\": 1.0,
     \"min_p\": 0.005,
-    \"max_tokens\": 1024
+    \"max_tokens\": 2048
   }")"
 
 python3 -c '

@@ -1,3 +1,6 @@
+# Optional Docker Compose wrapper for vLLM Nightly.
+# Honors API_KEY, MODEL_DIR, HOST, PORT, GPU_MEMORY_UTILIZATION, MAX_MODEL_LEN, and MTP_TOKENS (>= 1).
+# Note: TEXT_ONLY=1 and MTP_TOKENS=0 require ./scripts/start.sh.
 services:
   vllm:
     image: ${IMAGE:-vllm/vllm-openai:nightly}
@@ -17,8 +20,9 @@ services:
               capabilities: [gpu]
     environment:
       - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+      - VLLM_API_KEY=${API_KEY:-}
     volumes:
-      - ${MODEL_DIR:-~/models/nemochonk-openuncensored}:/model:ro
+      - ${MODEL_DIR:-${HOME}/models/nemochonk-openuncensored}:/model:ro
     command:
       - /model
       - --served-model-name
@@ -43,4 +47,4 @@ services:
       - --reasoning-parser
       - mistral
       - --speculative-config
-      - '{"method":"mtp","num_speculative_tokens":3}'
+      - '{"method":"mtp","num_speculative_tokens":${MTP_TOKENS:-3}}'

@@ -11,10 +11,15 @@ for cmd in git cargo uv nvcc protoc cmake ninja pkg-config; do
 done
 if (( ${#MISSING_TOOLS[@]} > 0 )); then
   echo "ERROR: Missing required build tool(s): ${MISSING_TOOLS[*]}" >&2
-  echo "  Ubuntu/DGX OS system packages: sudo apt-get update && sudo apt-get install -y build-essential protobuf-compiler cmake ninja-build pkg-config libssl-dev liburing-dev" >&2
+  echo "  Ubuntu/DGX OS system packages: sudo apt-get update && sudo apt-get install -y build-essential protobuf-compiler cmake ninja-build pkg-config libssl-dev python3-dev liburing-dev" >&2
   echo "  Install uv:   curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
   echo "  Install Rust: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
   exit 1
+fi
+
+if ! pkg-config --exists openssl liburing 2>/dev/null; then
+  echo "WARN: pkg-config did not find openssl and/or liburing dev headers." >&2
+  echo "      If the build fails, run: sudo apt-get install -y libssl-dev python3-dev liburing-dev" >&2
 fi
 
 mkdir -p "$FLARE_ROOT"
@@ -28,7 +33,7 @@ else
 fi
 (
   cd "$FLARE_ROOT/hyperflare/flare-cli"
-  cargo build --release
+  cargo build --release --locked
 )
 
 echo "=== 2. Clone/update & sync official local-inference-lab/hyperflare-recipes (main) ==="
@@ -43,10 +48,10 @@ fi
   # Match upstream scripts/dev_env.py build env so flashinfer-python builds cleanly without pip isolation issues.
   export BUILD_NVEP=0
   export FLASHINFER_BUILD_NO_PIP=1
-  if [[ -d .venv && -f scripts/dev_env.py ]]; then
+  if [[ -x .venv/bin/python && -f scripts/dev_env.py ]]; then
     .venv/bin/python scripts/dev_env.py upgrade
   else
-    uv sync
+    uv sync --extra test
   fi
 )
 
