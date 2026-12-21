@@ -17,6 +17,9 @@ if [[ -n "${FLARE_PACKAGE:-}" ]]; then
   PACKAGE="$FLARE_PACKAGE"
 else
   PACKAGE="$(ls -dt "$CORE_ROOT"/*/model.safetensors 2>/dev/null | head -n 1 || true)"
+  if [[ -z "$PACKAGE" && -d "$HOME/.cache/flare/cores" ]]; then
+    PACKAGE="$(find "$HOME/.cache/flare/cores" -type f -name 'model.safetensors' -printf '%T@ %p\n' 2>/dev/null | sort -nr | awk 'NR==1 {print $2}' || true)"
+  fi
 fi
 if [[ -z "$PACKAGE" || ! -f "$PACKAGE" ]]; then
   echo "ERROR: No exported model.safetensors found under $CORE_ROOT. Run ./scripts/hyperflare-export.sh first." >&2
@@ -46,6 +49,12 @@ CMD=(
 if [[ -n "$FLARE_MEMORY_LIMIT" ]]; then
   CMD+=(--memory-limit "$FLARE_MEMORY_LIMIT")
 fi
+if [[ -n "$API_KEY" ]]; then
+  API_KEY_FILE="$FLARE_ROOT/.api_key"
+  umask 077
+  printf '%s' "$API_KEY" > "$API_KEY_FILE"
+  CMD+=(--api-key-file "$API_KEY_FILE")
+fi
 if [[ -n "${EXTRA_FLARE_ARGS:-}" ]]; then
   # shellcheck disable=SC2206
   CMD+=(${EXTRA_FLARE_ARGS})
@@ -60,6 +69,11 @@ systemd-run --user --unit="$FLARE_SERVICE" --collect \
   --property=LimitMEMLOCK=infinity \
   "${CMD[@]}" >/dev/null
 
+CURL_AUTH=()
+if [[ -n "$API_KEY" ]]; then
+  CURL_AUTH=(-H "Authorization: Bearer ${API_KEY}")
+fi
+
 echo "Waiting for HyperFlare on http://127.0.0.1:${PORT}/v1/models (usually ~20-45s)..."
 MAX_WAIT=180
 ELAPSED=0
@@ -69,7 +83,7 @@ while (( ELAPSED < MAX_WAIT )); do
     journalctl --user -u "${FLARE_SERVICE}.service" -n 60 --no-pager >&2 || true
     exit 1
   fi
-  if curl -fsS "http://127.0.0.1:${PORT}/v1/models" >/dev/null 2>&1; then
+  if curl -fsS "${CURL_AUTH[@]}" "http://127.0.0.1:${PORT}/v1/models" >/dev/null 2>&1; then
     echo "[OK] HyperFlare is ready at http://127.0.0.1:${PORT}/v1 (model: ${SERVED_MODEL_NAME}) in ${ELAPSED}s!"
     echo "Follow logs with: journalctl --user -u ${FLARE_SERVICE}.service -f"
     exit 0

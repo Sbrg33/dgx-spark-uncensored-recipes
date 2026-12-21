@@ -81,11 +81,11 @@ else
 fi
 
 MISSING_FLARE=()
-for tool in git cargo nvcc systemd-run; do
+for tool in git cargo uv nvcc systemd-run; do
   command -v "$tool" >/dev/null 2>&1 || MISSING_FLARE+=("$tool")
 done
 if (( ${#MISSING_FLARE[@]} == 0 )); then
-  ok "NVIDIA HyperFlare build tools present (git, cargo, nvcc, systemd-run)"
+  ok "NVIDIA HyperFlare build tools present (git, cargo, uv, nvcc, systemd-run)"
 else
   warn "Missing HyperFlare build tool(s): ${MISSING_FLARE[*]} (only needed for NVIDIA HyperFlare; vLLM Docker does not need them)"
 fi

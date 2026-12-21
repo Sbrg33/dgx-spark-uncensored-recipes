@@ -35,10 +35,10 @@ Important:
 ---
 
 ## Step 3A: Start NVIDIA HyperFlare (Recommended for Fastest 100% Lossless)
-Requires CUDA 13.2 (`nvcc`), Rust (`cargo`), Python 3.12, and `systemd --user`.
+Requires CUDA 13.2 (`nvcc`), Rust (`cargo >= 1.88`), `uv`, and `systemd --user`.
 
 ```bash
-# 1. Build NVIDIA/hyperflare-inference + FlashInfer b12x + sxuff patches (one-time, ~20-30 min)
+# 1. Build official upstream NVIDIA/hyperflare-inference + hyperflare-recipes main (one-time, ~20-30 min)
 ./scripts/hyperflare-build.sh
 
 # 2. Export the native HyperFlare core (default FLARE_MODE=OPT1 = 100% lossless target)
@@ -47,8 +47,9 @@ Requires CUDA 13.2 (`nvcc`), Rust (`cargo`), Python 3.12, and `systemd --user`.
 # 3. Start the pure-Rust server on port 8000 (model ID: nemochonk-nano)
 ./scripts/hyperflare-start.sh
 ```
+* Uses official upstream `NVIDIA/hyperflare-inference` (`main`) and `local-inference-lab/hyperflare-recipes` (`main`) via `uv sync` — no third-party forks or patches.
 * To stop HyperFlare later: `./scripts/hyperflare-stop.sh`
-* If the user specifically asks for **54–62 tok/s** (8-bit MXFP8 GDP, BF16 `lm_head` untouched): export and start with `FLARE_MODE=OPT2a` (MTP `k=3`) or `FLARE_MODE=OPT3` (MTP `k=7`).
+* If the user specifically asks for **54–62 tok/s** (`--gdp-quantization mxfp8`, BF16 `lm_head` untouched): export and start with `FLARE_MODE=OPT2a` (MTP `k=3`) or `FLARE_MODE=OPT3` (MTP `k=7`).
 
 ## Step 3B: Start Official vLLM Nightly (Fastest 5-Min Docker Alternative)
 Requires Docker + NVIDIA Container Toolkit (`--gpus all`).

@@ -2,7 +2,7 @@
 
 Clean, 100% lossless serving recipe for **[`OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored`](https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored)** on a single **128 GB NVIDIA DGX Spark (GB10, `sm_121`)** — supporting **two engines** sharing the exact same downloaded weights:
 
-1. **NVIDIA HyperFlare (Pure Rust + FlashInfer `b12x`, based on `sxuff/mistral5-nano-single-spark`):** **45–51 tok/s** (**100% lossless** `OPT1`, **4,800 tok/s** prefill, full **30L Pixtral Vision** + **1M context**, ~19s cold boot) — or **54–62 tok/s** (78 peak) with 8-bit MXFP8 GDP (`OPT2a`/`OPT3`, BF16 `lm_head` untouched).
+1. **NVIDIA HyperFlare (Official upstream `NVIDIA/hyperflare-inference` + `local-inference-lab/hyperflare-recipes` `main`, Pure Rust + FlashInfer `b12x`):** **45–51 tok/s** (**100% lossless** `OPT1`, **4,800 tok/s** prefill, full **30L Pixtral Vision** + **1M context**, ~19s cold boot) — or **54–62 tok/s** (78 peak) with `--gdp-quantization mxfp8` (`OPT2a`/`OPT3`, BF16 `lm_head` untouched).
 2. **Official vLLM Nightly (`vllm/vllm-openai:nightly`):** **~29–35 tok/s** (**100% lossless**, **~310 tok/s** multi-user, full **30L Pixtral Vision** + **262K–1M context**, zero manual compilation).
 
 > **Using a coding agent to set this up?** Point your agent at [`AGENTS.md`](AGENTS.md) — it contains an exact step-by-step setup and verification runbook for both engines.
@@ -19,7 +19,7 @@ Clean, 100% lossless serving recipe for **[`OpenUncensored/NemoChonk-Nano-95B-A7
 * **Hardware:** 1× **NVIDIA DGX Spark (128 GB unified memory, GB10 / `sm_121`)**.
 * **Shared:** ~75 GB free disk space, Hugging Face CLI (`hf` or `huggingface-cli`).
 * **For vLLM Nightly:** Docker + NVIDIA Container Toolkit, updated driver (verified on **DGX OS 7.6 / `620.x`**).
-* **For NVIDIA HyperFlare:** CUDA 13.2 toolkit (`nvcc`), Rust (`cargo`), Python 3.12, `systemd --user`.
+* **For NVIDIA HyperFlare:** CUDA 13.2 toolkit (`nvcc`), Rust (`cargo >= 1.88`), [`uv`](https://docs.astral.sh/uv/), and `systemd --user`.
 
 ---
 
@@ -36,7 +36,7 @@ cp .env.example .env       # optional customization
 ## Option A: Run with NVIDIA HyperFlare (Fastest 100% Lossless — 45–51 tok/s)
 
 ```bash
-# 1. One-time build of NVIDIA/hyperflare-inference + FlashInfer b12x + sxuff patches
+# 1. One-time build of official upstream NVIDIA/hyperflare-inference + hyperflare-recipes (main)
 ./scripts/hyperflare-build.sh
 
 # 2. Export the native core once (default FLARE_MODE=OPT1 = 100% lossless target)
@@ -93,5 +93,5 @@ Both engines expose the same OpenAI-compatible API at `http://<spark-ip>:8000/v1
 
 ## Credits & Licenses
 * **This recipe repository:** MIT License ([`LICENSE`](LICENSE)).
-* **HyperFlare GB10 recipe & patches:** Based on [`sxuff/mistral5-nano-single-spark`](https://github.com/sxuff/mistral5-nano-single-spark) and [`NVIDIA/hyperflare-inference`](https://github.com/NVIDIA/hyperflare-inference).
+* **HyperFlare engine & official Mistral 5 recipe:** Upstream [`NVIDIA/hyperflare-inference`](https://github.com/NVIDIA/hyperflare-inference) and [`local-inference-lab/hyperflare-recipes`](https://github.com/local-inference-lab/hyperflare-recipes) (Apache 2.0).
 * **Model weights:** Governed by the **Mistral 5 Ecosystem Open-Weight License** (`OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored`).
