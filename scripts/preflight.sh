@@ -80,6 +80,16 @@ else
   warn "Neither 'hf' nor 'huggingface-cli' found. Install before download: uv tool install huggingface-hub (or pip install -U huggingface_hub)"
 fi
 
+MISSING_FLARE=()
+for tool in git cargo nvcc systemd-run; do
+  command -v "$tool" >/dev/null 2>&1 || MISSING_FLARE+=("$tool")
+done
+if (( ${#MISSING_FLARE[@]} == 0 )); then
+  ok "NVIDIA HyperFlare build tools present (git, cargo, nvcc, systemd-run)"
+else
+  warn "Missing HyperFlare build tool(s): ${MISSING_FLARE[*]} (only needed for NVIDIA HyperFlare; vLLM Docker does not need them)"
+fi
+
 echo "=== Summary: ${FAIL} failure(s), ${WARN} warning(s) ==="
 if (( FAIL > 0 )); then
   exit 1

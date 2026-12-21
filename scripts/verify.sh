@@ -10,9 +10,12 @@ if [[ -n "$API_KEY" ]]; then
   AUTH_HEADER=(-H "Authorization: Bearer ${API_KEY}")
 fi
 
-echo "=== 1. Health & Model List ==="
-curl -fsS "${BASE_URL}/health" >/dev/null
-echo "[OK] /health returned 200"
+echo "=== 1. Endpoint & Model List ==="
+if curl -fsS "${BASE_URL}/health" >/dev/null 2>&1; then
+  echo "[OK] /health returned 200"
+else
+  echo "[INFO] /health not exposed on this engine (checking /v1/models directly)"
+fi
 
 MODELS_JSON="$(curl -fsS "${AUTH_HEADER[@]}" "${BASE_URL}/v1/models")"
 python3 -c '
