@@ -80,7 +80,7 @@ if [[ -z "$PACKAGE" || ! -f "$PACKAGE" ]]; then
   exit 1
 fi
 
-if [[ -z "${MTP_DRAFT_TOKENS:-}" && -f "$MODE_MTP_RECORD" ]]; then
+if [[ -z "${MTP_DRAFT_TOKENS:-}" && -z "${FLARE_PACKAGE:-}" && -f "$MODE_MTP_RECORD" ]]; then
   RECORDED_K="$(head -n 1 "$MODE_MTP_RECORD" | tr -d '\r\n')"
   if [[ "$RECORDED_K" =~ ^[0-9]+$ ]]; then
     DEFAULT_K="$RECORDED_K"

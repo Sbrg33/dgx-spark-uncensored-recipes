@@ -35,8 +35,9 @@ python3 -c '
 import json, sys
 expected = sys.argv[1]
 data = json.load(sys.stdin)
-ids = [m["id"] for m in data.get("data", [])]
-assert expected in ids, f"Expected {expected} in {ids} (hint: pass MODEL=nano or MODEL=glimmer to match the running server)"
+ids = [m["id"] for m in data.get("data", []) if isinstance(m, dict) and "id" in m]
+if expected not in ids:
+    raise SystemExit(f"ERROR: Expected {expected!r} in {ids} (pass MODEL=nano or MODEL=glimmer to match the running server)")
 print(f"[OK] /v1/models advertises: {ids}")
 ' "$SERVED_MODEL_NAME" <<< "$MODELS_JSON"
 
@@ -57,23 +58,30 @@ python3 -c '
 import json, sys
 t0, t1 = float(sys.argv[1]), float(sys.argv[2])
 r = json.load(sys.stdin)
-choice = r["choices"][0]
-msg = choice["message"]
-usage = r.get("usage", {})
-comp_toks = usage.get("completion_tokens", 0)
+choices = r.get("choices") or []
+if not choices:
+    raise SystemExit("ERROR: Empty choices list in chat response")
+choice = choices[0]
+msg = choice.get("message") or {}
+usage = r.get("usage") or {}
+comp_toks = usage.get("completion_tokens") or 0
 dt = max(t1 - t0, 1e-6)
 tps = comp_toks / dt
 reasoning = msg.get("reasoning") or msg.get("reasoning_content") or ""
 content = msg.get("content") or ""
 finish_reason = choice.get("finish_reason")
-has_reasoning = "yes" if reasoning.strip() else "no"
-assert content.strip(), f"Empty content in chat response (finish_reason={finish_reason})"
+
+if not isinstance(comp_toks, int) or comp_toks <= 0:
+    raise SystemExit(f"ERROR: Invalid completion_tokens={comp_toks!r} in usage={usage}")
+if finish_reason != "stop":
+    raise SystemExit(f"ERROR: Expected finish_reason=\"stop\", got {finish_reason!r}")
+if not isinstance(content, str) or not content.strip():
+    raise SystemExit("ERROR: Empty content in chat response")
+if not isinstance(reasoning, str) or not reasoning.strip():
+    raise SystemExit("ERROR: Missing reasoning field in chat response (check reasoning parser configuration)")
+
 print(f"[OK] Completion finished ({finish_reason}): {comp_toks} tokens in {dt:.2f}s (~{tps:.1f} tok/s end-to-end)")
-print(f"     Reasoning present: {has_reasoning} ({len(reasoning)} chars)")
-if finish_reason == "length":
-    print("[WARN] Chat completion hit max_tokens truncation (finish_reason=length)")
-if not reasoning.strip():
-    print("[WARN] No separate reasoning field returned (check reasoning parser configuration)")
+print(f"     Reasoning present: yes ({len(reasoning)} chars)")
 print(f"     Preview: {content.strip().splitlines()[0][:100]}")
 ' "$T0" "$T1" <<< "$RESP_JSON"
 
@@ -103,14 +111,23 @@ TOOL_JSON="$(curl -fsS --max-time 300 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/c
 python3 -c '
 import json, sys
 r = json.load(sys.stdin)
-c = r["choices"][0]
+choices = r.get("choices") or []
+if not choices:
+    raise SystemExit("ERROR: Empty choices list in tool response")
+c = choices[0]
 finish_reason = c.get("finish_reason")
-assert finish_reason == "tool_calls", f"Expected finish_reason=tool_calls, got {finish_reason}"
-tcs = c["message"].get("tool_calls") or []
-assert len(tcs) >= 1 and tcs[0]["function"]["name"] == "get_weather", tcs
+if finish_reason != "tool_calls":
+    raise SystemExit(f"ERROR: Expected finish_reason=\"tool_calls\", got {finish_reason!r}")
+tcs = (c.get("message") or {}).get("tool_calls") or []
+if not tcs or (tcs[0].get("function") or {}).get("name") != "get_weather":
+    raise SystemExit(f"ERROR: Expected get_weather tool call, got {tcs!r}")
 fn_name = tcs[0]["function"]["name"]
-args = json.loads(tcs[0]["function"]["arguments"])
-assert "city" in args, args
+raw_args = tcs[0]["function"].get("arguments")
+if not isinstance(raw_args, str):
+    raise SystemExit(f"ERROR: Tool arguments must be a JSON string, got {type(raw_args).__name__}")
+args = json.loads(raw_args)
+if not isinstance(args, dict) or not isinstance(args.get("city"), str) or not args["city"].strip():
+    raise SystemExit(f"ERROR: Tool arguments must be a JSON object with non-empty string city, got {args!r}")
 print(f"[OK] Tool calling verified: {fn_name}({args})")
 ' <<< "$TOOL_JSON"
 

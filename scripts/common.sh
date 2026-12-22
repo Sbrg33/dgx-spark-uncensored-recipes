@@ -14,13 +14,17 @@ if [[ -f "$REPO_ROOT/.env" ]]; then
       _k="${BASH_REMATCH[1]}"
       _v="${BASH_REMATCH[2]}"
       if [[ -z "${!_k+x}" ]]; then
-        if [[ "$_v" =~ ^\"(.*)\"$ ]]; then
+        if [[ "$_v" =~ ^\"(.*)\"[[:space:]]*(#.*)?$ ]]; then
           _v="${BASH_REMATCH[1]}"
           _v="${_v//\$HOME/$HOME}"
           _v="${_v//\$\{HOME\}/$HOME}"
-        elif [[ "$_v" =~ ^\'(.*)\'$ ]]; then
+        elif [[ "$_v" =~ ^\'(.*)\'[[:space:]]*(#.*)?$ ]]; then
           _v="${BASH_REMATCH[1]}"
         else
+          # Strip unquoted inline comments (preceded by whitespace) and trailing whitespace
+          _v="${_v%%[[:space:]]#*}"
+          _v="${_v#"${_v%%[![:space:]]*}"}"
+          _v="${_v%"${_v##*[![:space:]]}"}"
           _v="${_v//\$HOME/$HOME}"
           _v="${_v//\$\{HOME\}/$HOME}"
         fi

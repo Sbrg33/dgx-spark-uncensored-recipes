@@ -80,22 +80,40 @@ else
   fi
 fi
 
-CHECK_PATH="$MODEL_DIR"
-while [[ ! -d "$CHECK_PATH" ]]; do
-  CHECK_PATH="$(dirname "$CHECK_PATH")"
-done
-case "$MODEL" in
-  glimmer) NEED_GB=25 ;;
-  all)     NEED_GB=100 ;;
-  *)       NEED_GB=75 ;;
-esac
-FREE_GB="$(df -BG "$CHECK_PATH" 2>/dev/null | awk 'NR==2 {gsub(/G/,"",$4); print $4}' || true)"
-if [[ -n "$FREE_GB" && "$FREE_GB" =~ ^[0-9]+$ ]]; then
-  if (( FREE_GB >= NEED_GB )); then
-    ok "Disk space at $CHECK_PATH: ${FREE_GB} GB free (>= ${NEED_GB} GB needed for MODEL=$MODEL)"
-  else
-    warn "Only ${FREE_GB} GB free at $CHECK_PATH (${NEED_GB} GB recommended for MODEL=$MODEL; verify if weights are already downloaded)"
+_check_disk() {
+  local label="$1" dir="$2" need_gb="$3"
+  local check_path="$dir"
+  while [[ ! -d "$check_path" ]]; do
+    check_path="$(dirname "$check_path")"
+  done
+  local free_gb
+  free_gb="$(df -BG "$check_path" 2>/dev/null | awk 'NR==2 {gsub(/G/,"",$4); print $4}' || true)"
+  if [[ -n "$free_gb" && "$free_gb" =~ ^[0-9]+$ ]]; then
+    if (( free_gb >= need_gb )); then
+      ok "Disk space for ${label} at ${check_path}: ${free_gb} GB free (>= ${need_gb} GB needed)"
+    else
+      warn "Only ${free_gb} GB free for ${label} at ${check_path} (${need_gb} GB recommended; verify if weights are already downloaded)"
+    fi
   fi
+}
+
+_mount_target() {
+  local p="$1"
+  while [[ ! -d "$p" ]]; do p="$(dirname "$p")"; done
+  df -P "$p" 2>/dev/null | awk 'NR==2 {print $1}'
+}
+
+if [[ "$MODEL" == "all" ]]; then
+  if [[ "$(_mount_target "$NANO_MODEL_DIR")" == "$(_mount_target "$GLIMMER_MODEL_DIR")" ]]; then
+    _check_disk "MODEL=all (nano + glimmer)" "$NANO_MODEL_DIR" 100
+  else
+    _check_disk "MODEL=nano" "$NANO_MODEL_DIR" 75
+    _check_disk "MODEL=glimmer" "$GLIMMER_MODEL_DIR" 25
+  fi
+elif [[ "$MODEL" == "glimmer" ]]; then
+  _check_disk "MODEL=glimmer" "$GLIMMER_MODEL_DIR" 25
+else
+  _check_disk "MODEL=nano" "$NANO_MODEL_DIR" 75
 fi
 
 if command -v hf >/dev/null 2>&1; then

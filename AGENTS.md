@@ -16,9 +16,9 @@ This repository sets up **two uncensored multimodal models** on a **single 128 G
 ---
 
 ## Step 1: Preflight Check
-Run:
+Run (pass `MODEL=all` when setting up both models, or `MODEL=nano` / `MODEL=glimmer`):
 ```bash
-./scripts/preflight.sh
+MODEL=all ./scripts/preflight.sh
 ```
 Check the output carefully:
 * **RAM:** Must be a **128 GB** DGX Spark (`>= 100 GiB` total RAM). Stop and inform the user if this is a 64 GB machine.

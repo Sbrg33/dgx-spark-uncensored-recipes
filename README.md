@@ -28,7 +28,7 @@ Clean, high-quality serving setup for **two uncensored multimodal flagship model
 
 ```bash
 cp .env.example .env            # optional customization
-./scripts/preflight.sh          # checks 128 GB RAM, GB10, driver, disk, tools
+MODEL=all ./scripts/preflight.sh  # checks 128 GB RAM, GB10, driver, disk for both models, tools
 
 # Download one model or both:
 MODEL=nano    ./scripts/download.sh   # ~63.3 GB (default if MODEL omitted)
@@ -52,15 +52,15 @@ MODEL=nano    ./scripts/hyperflare-export.sh   # default FLARE_MODE=OPT1 (100% l
 MODEL=glimmer ./scripts/hyperflare-export.sh   # QAT NVFP4 + 50L Vision + DFlash-2
 ```
 
-Start or switch between models anytime (1 command — automatically stops the previous HyperFlare service):
+Start, verify, or switch between models anytime (1 command — automatically stops the previous HyperFlare service):
 ```bash
-MODEL=nano    ./scripts/hyperflare-start.sh    # serves 'nemochonk-nano' on :8000/v1
-MODEL=glimmer ./scripts/hyperflare-start.sh    # serves 'muse-glimmer-1.5' on :8000/v1
-```
+# Serve & verify Mistral 5 Nano ('nemochonk-nano' on :8000/v1):
+MODEL=nano    ./scripts/hyperflare-start.sh && MODEL=nano    ./scripts/verify.sh
 
-Verify & stop:
-```bash
-MODEL=nano    ./scripts/verify.sh              # or MODEL=glimmer ./scripts/verify.sh
+# Switch to & verify Muse Glimmer 1.5 ('muse-glimmer-1.5' on :8000/v1):
+MODEL=glimmer ./scripts/hyperflare-start.sh && MODEL=glimmer ./scripts/verify.sh
+
+# Stop HyperFlare anytime:
 ./scripts/hyperflare-stop.sh
 ```
 
@@ -70,16 +70,19 @@ MODEL=nano    ./scripts/verify.sh              # or MODEL=glimmer ./scripts/veri
 
 ## Option B: Run with Official vLLM Nightly (Fastest 5-Min Docker Setup)
 
-Start or switch between models anytime (1 command — automatically replaces the previous vLLM container):
+Start, verify, or switch between models anytime (1 command — automatically replaces the previous vLLM container):
 ```bash
-MODEL=nano    ./scripts/start.sh               # serves 'nemochonk-nano' on :8000/v1
-MODEL=glimmer ./scripts/start.sh               # serves 'muse-glimmer-1.5' on :8000/v1
+# Serve & verify Mistral 5 Nano ('nemochonk-nano' on :8000/v1):
+MODEL=nano    ./scripts/start.sh && MODEL=nano    ./scripts/verify.sh
 
-MODEL=nano    ./scripts/verify.sh              # or MODEL=glimmer ./scripts/verify.sh
+# Switch to & verify Muse Glimmer 1.5 ('muse-glimmer-1.5' on :8000/v1):
+MODEL=glimmer ./scripts/start.sh && MODEL=glimmer ./scripts/verify.sh
+
+# Stop vLLM anytime:
 ./scripts/stop.sh
 ```
 
-*(Optional Docker Compose: `docker compose up -d` for Nano, or `docker compose --profile glimmer up -d vllm-glimmer` for Glimmer. Never run HyperFlare and vLLM at the same time — both start scripts enforce mutual exclusion.)*
+*(Optional Docker Compose: stop HyperFlare and any prior Compose service first with `./scripts/hyperflare-stop.sh && docker compose --profile glimmer down`, then run `docker compose up -d` for Nano or `docker compose --profile glimmer up -d vllm-glimmer` for Glimmer. The shell scripts enforce mutual exclusion automatically.)*
 
 ---
 

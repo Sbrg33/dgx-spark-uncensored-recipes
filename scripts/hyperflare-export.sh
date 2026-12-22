@@ -118,6 +118,13 @@ elif [[ "$MODEL" == "glimmer" ]]; then
 
   DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-$GLIMMER_FLARE_DRAFT_TOKENS}"
 
+  if (( DRAFT_TOKENS > 0 )); then
+    if [[ ! -s "$GLIMMER_MODEL_DIR/assistant/config.json" || ! -s "$GLIMMER_MODEL_DIR/assistant/model.safetensors" ]]; then
+      echo "ERROR: DFlash-2 assistant not found in $GLIMMER_MODEL_DIR/assistant. Run MODEL=glimmer ./scripts/download.sh first." >&2
+      exit 1
+    fi
+  fi
+
   # Clean symlinked staging dir (includes co-located assistant/ for DFlash-2, excludes oblique-ablation.safetensors).
   STAGE_DIR="$FLARE_ROOT/model-stage-glimmer"
   rm -rf "$STAGE_DIR"
@@ -160,14 +167,18 @@ LOG_FILE="$FLARE_ROOT/export-${RECORD_KEY}.log"
 systemd-run --user --wait --pipe --collect \
   --property=LimitMEMLOCK=infinity \
   "${ENV_ARGS[@]}" \
-  "${EXPORT_ARGS[@]}" | tee "$LOG_FILE"
+  "${EXPORT_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
 
 EXPORTED_ENTRY="$(awk '/^Exported cache entry: / { sub(/^Exported cache entry: /, ""); path=$0 } END { print path }' "$LOG_FILE")"
 if [[ -n "$EXPORTED_ENTRY" ]]; then
-  if [[ -d "$EXPORTED_ENTRY" && -f "$EXPORTED_ENTRY/model.safetensors" ]]; then
+  if [[ -d "$EXPORTED_ENTRY" ]]; then
     CORE_FILE="$EXPORTED_ENTRY/model.safetensors"
   else
     CORE_FILE="$EXPORTED_ENTRY"
+  fi
+  if [[ ! -f "$CORE_FILE" || ! -s "$CORE_FILE" ]]; then
+    echo "ERROR: Exported core file is missing or empty: $CORE_FILE (parsed from $LOG_FILE)." >&2
+    exit 1
   fi
   printf '%s\n' "$CORE_FILE" > "$FLARE_ROOT/core-${RECORD_KEY}.path"
   printf '%s\n' "$RECORDED_DRAFT_TOKENS" > "$FLARE_ROOT/core-${RECORD_KEY}.mtp"

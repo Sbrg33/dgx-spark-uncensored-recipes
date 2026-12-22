@@ -1,7 +1,10 @@
 # Optional Docker Compose wrapper for Official vLLM Nightly.
-# Default (Nano):   docker compose up -d
-# Glimmer 1.5:      docker compose --profile glimmer up -d vllm-glimmer
-# Never run both services at the same time on one DGX Spark.
+# Before starting or switching Compose services, stop HyperFlare and any prior Compose container:
+#   ./scripts/hyperflare-stop.sh && docker compose --profile glimmer down
+# Then start one model:
+#   Nano (default):  docker compose up -d
+#   Glimmer 1.5:     docker compose --profile glimmer up -d vllm-glimmer
+# Never run both services (or HyperFlare + Compose) at the same time on one DGX Spark.
 # Note: TEXT_ONLY=1 and disabling speculation (MTP_TOKENS=0 / GLIMMER_DFLASH_TOKENS=0) require ./scripts/start.sh.
 services:
   vllm:
