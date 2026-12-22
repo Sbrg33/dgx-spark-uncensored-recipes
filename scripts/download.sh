@@ -28,7 +28,7 @@ download_nano() {
     rev_args=(--revision "$NANO_HF_REVISION")
   fi
   _hf_download "$NANO_HF_REPO" \
-    "${rev_args[@]}" \
+    ${rev_args[@]+"${rev_args[@]}"} \
     --exclude "abliteration_edit.safetensors" \
     --local-dir "$NANO_MODEL_DIR"
 
@@ -63,7 +63,7 @@ download_glimmer() {
     rev_args=(--revision "$GLIMMER_HF_REVISION")
   fi
   _hf_download "$GLIMMER_HF_REPO" \
-    "${rev_args[@]}" \
+    ${rev_args[@]+"${rev_args[@]}"} \
     --exclude "oblique-ablation.safetensors" \
     --local-dir "$GLIMMER_MODEL_DIR"
 
@@ -76,7 +76,7 @@ download_glimmer() {
     asst_rev_args=(--revision "$GLIMMER_ASSISTANT_REVISION")
   fi
   _hf_download "$GLIMMER_ASSISTANT_REPO" \
-    "${asst_rev_args[@]}" \
+    ${asst_rev_args[@]+"${asst_rev_args[@]}"} \
     --local-dir "$GLIMMER_MODEL_DIR/assistant"
 
   local required_model=(
