@@ -1,21 +1,92 @@
 #!/usr/bin/env bash
+# Start Official vLLM Nightly (Docker) for MODEL=nano (default) or MODEL=glimmer.
+# Switching models automatically replaces the running vLLM container.
 set -euo pipefail
 
 # shellcheck source=common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-# Enforce mutual exclusion with NVIDIA HyperFlare on shared 128 GB unified memory.
-if [[ "${FORCE:-0}" != "1" ]] && command -v systemctl >/dev/null 2>&1; then
-  if systemctl --user is-active --quiet "${FLARE_SERVICE}.service" 2>/dev/null; then
-    echo "ERROR: HyperFlare service '${FLARE_SERVICE}.service' is currently running. Stop it first with ./scripts/hyperflare-stop.sh (or set FORCE=1)." >&2
-    exit 1
-  fi
+if [[ "$MODEL" == "all" ]]; then
+  echo "ERROR: Start one model at a time: MODEL=nano ./scripts/start.sh  or  MODEL=glimmer ./scripts/start.sh" >&2
+  exit 1
 fi
 
-if [[ ! -f "$MODEL_DIR/params.json" || ! -f "$MODEL_DIR/tekken.json" ]]; then
-  echo "ERROR: Model checkpoint not found in $MODEL_DIR." >&2
-  echo "Run ./scripts/download.sh first (or set MODEL_DIR in .env)." >&2
-  exit 1
+# Enforce mutual exclusion with NVIDIA HyperFlare on shared 128 GB unified memory.
+if [[ "${FORCE:-0}" != "1" ]] && command -v systemctl >/dev/null 2>&1; then
+  for svc in "$FLARE_SERVICE" "nemochonk-hyperflare"; do
+    if systemctl --user is-active --quiet "${svc}.service" 2>/dev/null; then
+      echo "ERROR: HyperFlare service '${svc}.service' is currently running. Stop it first with ./scripts/hyperflare-stop.sh (or set FORCE=1)." >&2
+      exit 1
+    fi
+  done
+fi
+
+VLLM_ARGS=()
+SUMMARY_CFG=""
+
+if [[ "$MODEL" == "nano" ]]; then
+  if [[ ! -f "$NANO_MODEL_DIR/params.json" || ! -f "$NANO_MODEL_DIR/tekken.json" ]]; then
+    echo "ERROR: Mistral 5 Nano checkpoint not found in $NANO_MODEL_DIR." >&2
+    echo "Run: MODEL=nano ./scripts/download.sh" >&2
+    exit 1
+  fi
+
+  VLLM_ARGS=(
+    /model
+    --served-model-name "$SERVED_MODEL_NAME"
+    --host "$HOST"
+    --port "$PORT"
+    --tokenizer-mode mistral
+    --config-format mistral
+    --tensor-parallel-size 1
+    --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
+    --max-model-len "$MAX_MODEL_LEN"
+    --enable-auto-tool-choice
+    --tool-call-parser mistral
+    --reasoning-parser mistral
+  )
+  if (( MTP_TOKENS > 0 )); then
+    VLLM_ARGS+=(--speculative-config "{\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_TOKENS}}")
+  fi
+  if [[ "$TEXT_ONLY" == "1" ]]; then
+    VLLM_ARGS+=(--language-model-only)
+  fi
+  SUMMARY_CFG="ctx=$MAX_MODEL_LEN, GMU=$GPU_MEMORY_UTILIZATION, MTP=$MTP_TOKENS, TEXT_ONLY=$TEXT_ONLY"
+
+elif [[ "$MODEL" == "glimmer" ]]; then
+  if [[ ! -f "$GLIMMER_MODEL_DIR/config.json" || ! -f "$GLIMMER_MODEL_DIR/model.safetensors.index.json" ]]; then
+    echo "ERROR: Muse Glimmer 1.5 checkpoint not found in $GLIMMER_MODEL_DIR." >&2
+    echo "Run: MODEL=glimmer ./scripts/download.sh" >&2
+    exit 1
+  fi
+
+  VLLM_ARGS=(
+    /model
+    --served-model-name "$SERVED_MODEL_NAME"
+    --host "$HOST"
+    --port "$PORT"
+    --generation-config auto
+    --tensor-parallel-size 1
+    --gpu-memory-utilization "$GLIMMER_GPU_MEMORY_UTILIZATION"
+    --max-model-len "$GLIMMER_MAX_MODEL_LEN"
+    --enable-auto-tool-choice
+    --tool-call-parser muse_glimmer
+    --reasoning-parser muse_glimmer
+  )
+  if (( GLIMMER_DFLASH_TOKENS > 0 )); then
+    if [[ ! -f "$GLIMMER_MODEL_DIR/assistant/config.json" || ! -f "$GLIMMER_MODEL_DIR/assistant/model.safetensors" ]]; then
+      echo "ERROR: DFlash-2 assistant not found in $GLIMMER_MODEL_DIR/assistant. Run MODEL=glimmer ./scripts/download.sh (or set GLIMMER_DFLASH_TOKENS=0)." >&2
+      exit 1
+    fi
+    VLLM_ARGS+=(
+      --max-num-seqs "$GLIMMER_MAX_NUM_SEQS"
+      --speculative-config "{\"method\":\"dflash\",\"model\":\"/model/assistant\",\"num_speculative_tokens\":${GLIMMER_DFLASH_TOKENS}}"
+    )
+  fi
+  if [[ "$TEXT_ONLY" == "1" ]]; then
+    VLLM_ARGS+=(--language-model-only)
+  fi
+  SUMMARY_CFG="ctx=$GLIMMER_MAX_MODEL_LEN, GMU=$GLIMMER_GPU_MEMORY_UTILIZATION, DFlash2=$GLIMMER_DFLASH_TOKENS, TEXT_ONLY=$TEXT_ONLY"
 fi
 
 if [[ "$PULL_IMAGE" == "1" ]]; then
@@ -23,33 +94,13 @@ if [[ "$PULL_IMAGE" == "1" ]]; then
   docker pull "$IMAGE"
 fi
 
-if docker inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
-  echo "Stopping existing container $CONTAINER_NAME..."
-  docker rm -f "$CONTAINER_NAME" >/dev/null
-fi
-
-VLLM_ARGS=(
-  /model
-  --served-model-name "$SERVED_MODEL_NAME"
-  --host "$HOST"
-  --port "$PORT"
-  --tokenizer-mode mistral
-  --config-format mistral
-  --tensor-parallel-size 1
-  --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION"
-  --max-model-len "$MAX_MODEL_LEN"
-  --enable-auto-tool-choice
-  --tool-call-parser mistral
-  --reasoning-parser mistral
-)
-
-if (( MTP_TOKENS > 0 )); then
-  VLLM_ARGS+=(--speculative-config "{\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_TOKENS}}")
-fi
-
-if [[ "$TEXT_ONLY" == "1" ]]; then
-  VLLM_ARGS+=(--language-model-only)
-fi
+# Stop any previous vLLM container (including legacy names) for 1-command model switching
+for cname in "$CONTAINER_NAME" "nemochonk-nano-vllm" "spark-vllm-glimmer"; do
+  if docker inspect "$cname" >/dev/null 2>&1; then
+    echo "Stopping existing container $cname..."
+    docker rm -f "$cname" >/dev/null
+  fi
+done
 
 DOCKER_ENV_ARGS=(-e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True)
 if [[ -n "$API_KEY" ]]; then
@@ -57,9 +108,9 @@ if [[ -n "$API_KEY" ]]; then
 fi
 
 echo "Starting $CONTAINER_NAME ($IMAGE)..."
-echo "  Model:   $MODEL_DIR -> $SERVED_MODEL_NAME"
+echo "  Model:   $MODEL ($MODEL_DIR -> $SERVED_MODEL_NAME)"
 echo "  Listen:  http://${HOST}:${PORT}/v1"
-echo "  Context: $MAX_MODEL_LEN (GMU=$GPU_MEMORY_UTILIZATION, MTP=$MTP_TOKENS, TEXT_ONLY=$TEXT_ONLY)"
+echo "  Config:  $SUMMARY_CFG"
 
 docker run -d \
   --name "$CONTAINER_NAME" \

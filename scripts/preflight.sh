@@ -87,9 +87,9 @@ done
 FREE_GB="$(df -BG "$CHECK_PATH" 2>/dev/null | awk 'NR==2 {gsub(/G/,"",$4); print $4}' || true)"
 if [[ -n "$FREE_GB" && "$FREE_GB" =~ ^[0-9]+$ ]]; then
   if (( FREE_GB >= 75 )); then
-    ok "Disk space at $CHECK_PATH: ${FREE_GB} GB free (>= 75 GB needed)"
+    ok "Disk space at $CHECK_PATH: ${FREE_GB} GB free (~63 GB needed for nano, ~19 GB for glimmer, ~100 GB for both + build)"
   else
-    warn "Only ${FREE_GB} GB free at $CHECK_PATH (model weights alone are ~63.3 GB; verify if weights are already downloaded)"
+    warn "Only ${FREE_GB} GB free at $CHECK_PATH (~63.3 GB needed for nano, ~19.3 GB for glimmer; verify if weights are already downloaded)"
   fi
 fi
 

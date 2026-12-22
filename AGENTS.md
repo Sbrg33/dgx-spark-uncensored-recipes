@@ -1,12 +1,17 @@
 # Agent Setup Runbook (`AGENTS.md`)
 
-This repository sets up **`OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored`** (Mistral 5 Nano, 95.2B total / 6.7B active, 100% lossless native MXFP4 + BF16/MXFP8) on a **single 128 GB NVIDIA DGX Spark (GB10, `sm_121`)**.
+This repository sets up **two uncensored multimodal models** on a **single 128 GB NVIDIA DGX Spark (GB10, `sm_121`)** using **only NVIDIA HyperFlare and Official vLLM Nightly** (sharing the same downloaded weights):
 
-It supports **two engines** sharing the same downloaded checkpoint:
-1. **NVIDIA HyperFlare (`OPT1` default):** **45–51 tok/s** single-user (**100% lossless target**, 4,800 tok/s prefill, full 30L Pixtral Vision + 1M context, ~19s cold boot). Optional `FLARE_MODE=OPT2a` (`52.5–54 tok/s`) / `OPT3` (`54–62 tok/s`, 78 peak) runs 8-bit MXFP8 GDP (+ untouched BF16 `lm_head`). Requires ~30 min Rust + FlashInfer build.
-2. **Official vLLM Nightly (`vllm/vllm-openai:nightly`):** **~29–35 tok/s** single-user (**100% lossless**, ~310 tok/s multi-user, full 30L Pixtral Vision + **262K verified** context; 1M experimental). Zero manual compilation (~5 min Docker setup).
+| `MODEL=` | Checkpoint | Disk | Served Model ID | Speculation |
+| :--- | :--- | :---: | :--- | :--- |
+| **`nano`** *(default)* | `OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored` *(100% lossless native MXFP4/MXFP8/BF16)* | ~63.3 GB | `nemochonk-nano` | 3-tok MTP (up to 7 in HyperFlare `OPT3`) |
+| **`glimmer`** | `satellitedown/Muse-Glimmer-1.5-30B-NVFP4-Abliterated` *(QAT ModelOpt NVFP4, 0/50 JBB refusals)* + `meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant` | ~19.3 GB | `muse-glimmer-1.5` | 5-layer DFlash-2 (7 drafts HyperFlare, 15 drafts vLLM) |
 
-**Default choice:** Ask the user if they haven't specified, or default to **NVIDIA HyperFlare (`OPT1`)** for fastest 100% lossless single-user speed (and fall back to **vLLM Nightly** if Rust/CUDA 13.2 build tools are unavailable or the user prefers a quick Docker setup). **Never run both servers at the same time** on one Spark.
+**Two supported engines (never run both at the same time on one Spark):**
+1. **NVIDIA HyperFlare (recommended default for fastest single-user speed):** Official upstream `NVIDIA/hyperflare-inference` (`main`) + `local-inference-lab/hyperflare-recipes` (`main`), pure-Rust server, ~19s cold boot. One build serves **both** models (`nano` `OPT1` = 45–51 tok/s 100% lossless; `glimmer` = native QAT NVFP4 + 50L Vision + DFlash-2).
+2. **Official vLLM Nightly (`vllm/vllm-openai:nightly`):** Zero manual compilation (~5 min Docker pull). Serves **both** models (`nano` = ~29–35 tok/s lossless / 262K verified ctx; `glimmer` = 50L Vision + Video + 15-tok DFlash-2 + up to 1M ctx).
+
+**Default choice:** Ask the user which model(s) (`nano`, `glimmer`, or `both`) and engine (**HyperFlare** vs **vLLM Nightly**) they want if unspecified. Default to **NVIDIA HyperFlare** (falling back to **vLLM Nightly** if Rust/CUDA 13.2 build tools are unavailable or the user prefers quick Docker setup).
 
 ---
 
@@ -17,72 +22,80 @@ Run:
 ```
 Check the output carefully:
 * **RAM:** Must be a **128 GB** DGX Spark (`>= 100 GiB` total RAM). Stop and inform the user if this is a 64 GB machine.
-* **Disk space:** Needs at least **75 GB free** on the filesystem holding `MODEL_DIR` (default `$HOME/models/nemochonk-openuncensored`), plus ~20 GB if building HyperFlare.
-* **Stop conflicting GPU workloads:** Make sure no other large LLM server (`tensorfold`, `llama-server`, `ollama`, `flare`, or another `vllm` container) is holding GPU memory.
-* **Driver warning (vLLM):** `vllm/vllm-openai:nightly` (`cu132`) requires **driver R595+** (verified on **620.x / DGX OS 7.6+**). If `preflight.sh` warns the driver is `< 595` (e.g. R580), inform the user that `cudaErrorUnsupportedPtxVersion` will occur unless the driver is updated.
+* **Disk space:** Needs **~75 GB** free for `nano`, **~25 GB** for `glimmer`, or **~100 GB** for both (plus ~20 GB if building HyperFlare).
+* **Stop conflicting GPU workloads:** Ensure no other large LLM server (`tensorfold`, `llama-server`, `ollama`, `flare`, or another `vllm` container) is holding GPU memory.
+* **Driver warning (vLLM):** `vllm/vllm-openai:nightly` (`cu132`) requires **driver R595+** (verified on **620.x / DGX OS 7.6+**). If `preflight.sh` warns the driver is `< 595` (e.g. R580), inform the user that `cudaErrorUnsupportedPtxVersion` will occur unless the driver is updated (note: for `glimmer` only, `IMAGE=vllm/vllm-openai:muse-glimmer-15` uses CUDA 13.0 and works on R580).
 * **Headless SSH / `systemd --user` (HyperFlare):** If `preflight.sh` warns `Linger=no`, recommend `sudo loginctl enable-linger "$USER"` so the background HyperFlare service survives SSH disconnect.
 
-## Step 2: Download Model Weights (~63.3 GB)
-Ensure `hf` or `huggingface-cli` is installed (if missing, install with `uv tool install huggingface-hub` or `python3 -m pip install -U huggingface_hub`).
+## Step 2: Download Model Weights
+Ensure `hf` or `huggingface-cli` is installed (if missing: `uv tool install huggingface-hub` or `python3 -m pip install -U huggingface_hub`).
 
-Run:
+Run whichever the user wants:
 ```bash
-./scripts/download.sh
+MODEL=nano    ./scripts/download.sh   # ~63.3 GB (excludes abliteration_edit.safetensors)
+MODEL=glimmer ./scripts/download.sh   # ~19.3 GB (excludes oblique-ablation.safetensors + downloads assistant/)
+# Or both at once:
+MODEL=all     ./scripts/download.sh
 ```
-Important:
-* Downloads **`OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored`** and **intentionally excludes `abliteration_edit.safetensors`** (the abliteration is already baked into the 4 consolidated shards; that 1 MB file is only metadata).
-* Verifies all 7 required files (`params.json`, `tekken.json`, `consolidated.safetensors.index.json`, and `consolidated-00001..00004.safetensors`).
+Both downloads verify all required shards and config files automatically.
 
 ---
 
-## Step 3A: Start NVIDIA HyperFlare (Recommended for Fastest 100% Lossless)
+## Step 3A: Start NVIDIA HyperFlare (Recommended for Fastest Single-User Speed)
 Requires CUDA 13.2 (`nvcc`), Rust (`cargo >= 1.88`), `uv`, native build headers (`build-essential protobuf-compiler cmake ninja-build pkg-config libssl-dev python3-dev liburing-dev`), and `systemd --user`.
 
 ```bash
-# 1. Build official upstream NVIDIA/hyperflare-inference + hyperflare-recipes main (one-time, ~20-30 min)
+# 1. Build official upstream NVIDIA/hyperflare-inference + hyperflare-recipes main ONCE (~20-30 min, shared for both models)
 ./scripts/hyperflare-build.sh
 
-# 2. Export the native HyperFlare core (default FLARE_MODE=OPT1 = 100% lossless target)
-./scripts/hyperflare-export.sh
+# 2. Export the native core(s) you want:
+MODEL=nano    ./scripts/hyperflare-export.sh   # default FLARE_MODE=OPT1 = 100% lossless target
+MODEL=glimmer ./scripts/hyperflare-export.sh   # official #588 muse_glimmer QAT NVFP4 + 50L Vision + DFlash-2
 
-# 3. Start the pure-Rust server on port 8000 (model ID: nemochonk-nano)
-./scripts/hyperflare-start.sh
+# 3. Start (or switch between) models on port 8000:
+MODEL=nano    ./scripts/hyperflare-start.sh    # serves 'nemochonk-nano'
+# OR switch to Glimmer anytime (automatically stops Nano first):
+MODEL=glimmer ./scripts/hyperflare-start.sh    # serves 'muse-glimmer-1.5'
 ```
-* Uses official upstream `NVIDIA/hyperflare-inference` (`main`) and `local-inference-lab/hyperflare-recipes` (`main`) via `uv sync` — no third-party forks or patches.
-* To stop HyperFlare later: `./scripts/hyperflare-stop.sh`
-* If the user specifically asks for **54–62 tok/s** (`--gdp-quantization mxfp8`, BF16 `lm_head` untouched): export and start with `FLARE_MODE=OPT2a` (MTP `k=3`) or `FLARE_MODE=OPT3` (MTP `k=7`).
+* To stop HyperFlare: `./scripts/hyperflare-stop.sh`
+* Optional faster Nano modes (`--gdp-quantization mxfp8`, BF16 `lm_head` untouched): `MODEL=nano FLARE_MODE=OPT2a` (MTP `k=3`, 52.5–54 tok/s) or `FLARE_MODE=OPT3` (MTP `k=7`, 54–62 tok/s / 78 peak).
+* Optional Glimmer BF16 KV cache (instead of default `fp8`): `MODEL=glimmer GLIMMER_KV_DTYPE=bf16`.
 
 ## Step 3B: Start Official vLLM Nightly (Fastest 5-Min Docker Alternative)
 Requires Docker + NVIDIA Container Toolkit (`--gpus all`).
 
 ```bash
-./scripts/start.sh
+MODEL=nano    ./scripts/start.sh               # serves 'nemochonk-nano' on :8000/v1
+# OR switch to Glimmer anytime (automatically replaces Nano container):
+MODEL=glimmer ./scripts/start.sh               # serves 'muse-glimmer-1.5' on :8000/v1
 ```
-* Sets `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` automatically.
-* Defaults to `--gpu-memory-utilization 0.65 --max-model-len 262144` with **3-token MTP**, **Pixtral Vision**, **Mistral reasoning parser**, and **Mistral automatic tool calling**.
-* For **experimental 1M context** in vLLM (unverified on 1× Spark; may require lower concurrency): `GPU_MEMORY_UTILIZATION=0.75 MAX_MODEL_LEN=1048576 ./scripts/start.sh`.
-* To stop vLLM later: `./scripts/stop.sh`.
+* `MODEL=nano` defaults to `--gpu-memory-utilization 0.65 --max-model-len 262144` with 3-token MTP, 30L Pixtral Vision, and Mistral reasoning/tool parsers. (Experimental 1M context: `MODEL=nano GPU_MEMORY_UTILIZATION=0.75 MAX_MODEL_LEN=1048576 ./scripts/start.sh`.)
+* `MODEL=glimmer` defaults to `--gpu-memory-utilization 0.70 --max-model-len auto` with 15-token DFlash-2 (`/model/assistant`), 50L Vision + Video, and `muse_glimmer` reasoning/tool parsers.
+* To stop vLLM: `./scripts/stop.sh`.
 
 ---
 
-## Step 4: Verify Live Serving (Required for Both Engines)
-Run:
+## Step 4: Verify Live Serving (Required for Both Engines & Both Models)
+Run with the same `MODEL=` that is currently running:
 ```bash
-./scripts/verify.sh
+MODEL=nano    ./scripts/verify.sh
+# OR
+MODEL=glimmer ./scripts/verify.sh
 ```
 Confirm all checks pass:
-1. `/v1/models` advertises `nemochonk-nano`
-2. Reasoning + chat completion succeeds at official sampling (`temperature=1.0`, `top_p=1.0`, `min_p=0.005`) and reports measured tokens/second
+1. `/v1/models` advertises the expected model ID (`nemochonk-nano` or `muse-glimmer-1.5`)
+2. Reasoning + chat completion succeeds at official sampling and reports measured tokens/second
 3. Structured tool calling returns `finish_reason: "tool_calls"` with valid JSON arguments
 
 ## Step 5: Client Connection Info
 * **Base URL:** `http://<spark-ip>:8000/v1`
-* **Model ID:** `nemochonk-nano`
 * **API Key:** `EMPTY` (or whatever `API_KEY` was configured in `.env`)
-* **Recommended client settings:** `temperature=1.0`, `top_p=1.0`, `min_p=0.005`, `max_tokens >= 4096`, `reasoning_effort="high"`.
+* **`nemochonk-nano` client settings:** `temperature=1.0`, `top_p=1.0`, `min_p=0.005`, `max_tokens >= 4096`, `reasoning_effort="high"`.
+* **`muse-glimmer-1.5` client settings:** `temperature=1.0`, `top_p=0.95`, `top_k=64`, `max_tokens >= 4096`, `reasoning_effort="high"` (or `"xhigh"`).
 
 ## Report Back to the User
 When finished, report:
-1. Which engine is running (**NVIDIA HyperFlare `OPT1`/`OPT2a`/`OPT3`** or **vLLM Nightly**), server URL, and model ID (`nemochonk-nano`)
+1. Which model(s) were downloaded/exported, which model + engine is currently running, server URL, and model ID
 2. Measured `verify.sh` output (reasoning + tool-calling pass + tok/s)
-3. Any driver, build, or memory warnings observed during preflight/setup
+3. Exact 1-command switch command to swap to the other model (`MODEL=nano` ↔ `MODEL=glimmer`)
+4. Any driver, build, linger, or memory warnings observed during preflight/setup

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Shared configuration loader (sourced by scripts/*).
+# Select which model to operate on with MODEL=nano (default) or MODEL=glimmer.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -22,13 +23,53 @@ _abs_path() {
   fi
 }
 
-HF_REPO="${HF_REPO:-OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored}"
-MODEL_DIR="$(_abs_path "${MODEL_DIR:-$HOME/models/nemochonk-openuncensored}")"
+# Active model selector: nano (Mistral 5 NemoChonk 95B) | glimmer (Muse Glimmer 1.5 30B NVFP4)
+# download.sh also accepts MODEL=all to fetch both checkpoints.
+MODEL="${MODEL:-nano}"
+
+# Model 1: Mistral 5 Nano Uncensored (~63.3 GB, native lossless MXFP4/MXFP8/BF16)
+NANO_HF_REPO="${NANO_HF_REPO:-${HF_REPO:-OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored}}"
+NANO_MODEL_DIR="$(_abs_path "${NANO_MODEL_DIR:-${MODEL_DIR:-$HOME/models/nemochonk-openuncensored}}")"
+NANO_SERVED_NAME="${NANO_SERVED_NAME:-nemochonk-nano}"
+
+# Model 2: Meta Muse Glimmer 1.5 30B QAT NVFP4 Abliterated (~17.4 GB + ~1.9 GB DFlash-2 assistant)
+GLIMMER_HF_REPO="${GLIMMER_HF_REPO:-satellitedown/Muse-Glimmer-1.5-30B-NVFP4-Abliterated}"
+GLIMMER_ASSISTANT_REPO="${GLIMMER_ASSISTANT_REPO:-meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant}"
+GLIMMER_MODEL_DIR="$(_abs_path "${GLIMMER_MODEL_DIR:-$HOME/models/muse-glimmer-1.5-nvfp4-abliterated}")"
+GLIMMER_SERVED_NAME="${GLIMMER_SERVED_NAME:-muse-glimmer-1.5}"
+
+# Resolve active model variables (for single-model scripts)
+case "$MODEL" in
+  nano)
+    ACTIVE_HF_REPO="$NANO_HF_REPO"
+    ACTIVE_MODEL_DIR="$NANO_MODEL_DIR"
+    ACTIVE_SERVED_NAME="${SERVED_MODEL_NAME:-$NANO_SERVED_NAME}"
+    ;;
+  glimmer)
+    ACTIVE_HF_REPO="$GLIMMER_HF_REPO"
+    ACTIVE_MODEL_DIR="$GLIMMER_MODEL_DIR"
+    ACTIVE_SERVED_NAME="${SERVED_MODEL_NAME:-$GLIMMER_SERVED_NAME}"
+    ;;
+  all)
+    # Valid only for scripts/download.sh; individual serve scripts reject MODEL=all.
+    ACTIVE_HF_REPO="$NANO_HF_REPO"
+    ACTIVE_MODEL_DIR="$NANO_MODEL_DIR"
+    ACTIVE_SERVED_NAME="${SERVED_MODEL_NAME:-$NANO_SERVED_NAME}"
+    ;;
+  *)
+    echo "ERROR: Unknown MODEL='$MODEL' (expected 'nano', 'glimmer', or 'all' for download.sh)." >&2
+    exit 1
+    ;;
+esac
+
+# Backward-compatible aliases
+HF_REPO="$ACTIVE_HF_REPO"
+MODEL_DIR="$ACTIVE_MODEL_DIR"
+SERVED_MODEL_NAME="$ACTIVE_SERVED_NAME"
 
 # Shared API settings
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8000}"
-SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-nemochonk-nano}"
 API_KEY="${API_KEY:-}"
 
 # Host to probe locally in start/verify scripts
@@ -40,21 +81,30 @@ else
   PROBE_HOST="$HOST"
 fi
 
-# vLLM Nightly settings
+# Official vLLM Nightly settings
 IMAGE="${IMAGE:-vllm/vllm-openai:nightly}"
 PULL_IMAGE="${PULL_IMAGE:-1}"
-CONTAINER_NAME="${CONTAINER_NAME:-nemochonk-nano-vllm}"
+CONTAINER_NAME="${CONTAINER_NAME:-spark-vllm}"
+# Nano vLLM defaults (verified DGX Spark)
 GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.65}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MTP_TOKENS="${MTP_TOKENS:-3}"
+# Glimmer vLLM defaults (official vLLM Muse-Glimmer-1.5-30B.yaml DGX Spark)
+GLIMMER_GPU_MEMORY_UTILIZATION="${GLIMMER_GPU_MEMORY_UTILIZATION:-0.70}"
+GLIMMER_MAX_MODEL_LEN="${GLIMMER_MAX_MODEL_LEN:-auto}"
+GLIMMER_DFLASH_TOKENS="${GLIMMER_DFLASH_TOKENS:-15}"
+GLIMMER_MAX_NUM_SEQS="${GLIMMER_MAX_NUM_SEQS:-64}"
 TEXT_ONLY="${TEXT_ONLY:-0}"
 
-# NVIDIA HyperFlare settings
-FLARE_ROOT="$(_abs_path "${FLARE_ROOT:-$HOME/mistral5-nano-flare}")"
-FLARE_SERVICE="${FLARE_SERVICE:-nemochonk-hyperflare}"
+# Official NVIDIA HyperFlare settings (shared build for both models)
+FLARE_ROOT="$(_abs_path "${FLARE_ROOT:-$HOME/dgx-spark-flare}")"
+FLARE_SERVICE="${FLARE_SERVICE:-spark-hyperflare}"
 FLARE_MODE="${FLARE_MODE:-OPT1}"
 FLARE_MEMORY_LIMIT="${FLARE_MEMORY_LIMIT:-110G}"
 FLARE_SCHEDULER_POLICY="${FLARE_SCHEDULER_POLICY:-balanced}"
 FLARE_AUTOTUNE_EFFORT="${FLARE_AUTOTUNE_EFFORT:-default}"
 FLARE_MAX_CONCURRENCY="${FLARE_MAX_CONCURRENCY:-4}"
 FLARE_IMAGE_CONCURRENCY="${FLARE_IMAGE_CONCURRENCY:-2}"
+# Glimmer HyperFlare defaults (#588)
+GLIMMER_KV_DTYPE="${GLIMMER_KV_DTYPE:-fp8}"
+GLIMMER_FLARE_DRAFT_TOKENS="${GLIMMER_FLARE_DRAFT_TOKENS:-7}"

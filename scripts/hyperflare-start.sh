@@ -1,17 +1,39 @@
 #!/usr/bin/env bash
-# Start the exported HyperFlare pure-Rust server in the background via systemd --user.
+# Start the exported HyperFlare pure-Rust server for MODEL=nano (default) or MODEL=glimmer
+# in the background via systemd --user. Switching models automatically stops the previous HyperFlare service.
 set -euo pipefail
 
 # shellcheck source=common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-case "$FLARE_MODE" in
-  OPT1|OPT2a|OPT3) ;;
-  *)
-    echo "ERROR: Unknown FLARE_MODE='$FLARE_MODE' (expected OPT1, OPT2a, or OPT3)." >&2
-    exit 1
-    ;;
-esac
+if [[ "$MODEL" == "all" ]]; then
+  echo "ERROR: Start one model at a time: MODEL=nano ./scripts/hyperflare-start.sh  or  MODEL=glimmer ./scripts/hyperflare-start.sh" >&2
+  exit 1
+fi
+
+RECORD_KEY=""
+DEFAULT_K=""
+if [[ "$MODEL" == "nano" ]]; then
+  case "$FLARE_MODE" in
+    OPT1|OPT2a) DEFAULT_K=3 ;;
+    OPT3)       DEFAULT_K=7 ;;
+    *)
+      echo "ERROR: Unknown FLARE_MODE='$FLARE_MODE' (expected OPT1, OPT2a, or OPT3)." >&2
+      exit 1
+      ;;
+  esac
+  RECORD_KEY="nano-${FLARE_MODE}"
+elif [[ "$MODEL" == "glimmer" ]]; then
+  case "$GLIMMER_KV_DTYPE" in
+    fp8|bf16) ;;
+    *)
+      echo "ERROR: Unknown GLIMMER_KV_DTYPE='$GLIMMER_KV_DTYPE' (expected fp8 or bf16)." >&2
+      exit 1
+      ;;
+  esac
+  DEFAULT_K="$GLIMMER_FLARE_DRAFT_TOKENS"
+  RECORD_KEY="glimmer-${GLIMMER_KV_DTYPE}"
+fi
 
 if ! systemctl --user show-environment >/dev/null 2>&1; then
   echo "ERROR: systemd --user session is not reachable (check XDG_RUNTIME_DIR / DBus over SSH)." >&2
@@ -20,15 +42,17 @@ fi
 
 # Enforce mutual exclusion with vLLM container on shared 128 GB unified memory.
 if [[ "${FORCE:-0}" != "1" ]] && command -v docker >/dev/null 2>&1; then
-  if docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -qx "true"; then
-    echo "ERROR: vLLM container '$CONTAINER_NAME' is currently running. Stop it first with ./scripts/stop.sh (or set FORCE=1)." >&2
-    exit 1
-  fi
+  for cname in "$CONTAINER_NAME" "nemochonk-nano-vllm" "spark-vllm-glimmer"; do
+    if docker inspect -f '{{.State.Running}}' "$cname" 2>/dev/null | grep -qx "true"; then
+      echo "ERROR: vLLM container '$cname' is currently running. Stop it first with ./scripts/stop.sh (or set FORCE=1)." >&2
+      exit 1
+    fi
+  done
 fi
 
 FLARE_BIN="${FLARE_BIN:-$FLARE_ROOT/hyperflare/flare-cli/target/release/flare}"
-MODE_CORE_RECORD="$FLARE_ROOT/core-${FLARE_MODE}.path"
-MODE_MTP_RECORD="$FLARE_ROOT/core-${FLARE_MODE}.mtp"
+MODE_CORE_RECORD="$FLARE_ROOT/core-${RECORD_KEY}.path"
+MODE_MTP_RECORD="$FLARE_ROOT/core-${RECORD_KEY}.mtp"
 
 if [[ ! -x "$FLARE_BIN" ]]; then
   echo "ERROR: flare binary not found at $FLARE_BIN. Run ./scripts/hyperflare-build.sh first." >&2
@@ -46,27 +70,29 @@ elif [[ -f "$MODE_CORE_RECORD" ]]; then
 fi
 
 if [[ -z "$PACKAGE" || ! -f "$PACKAGE" ]]; then
-  echo "ERROR: No exported core recorded for FLARE_MODE=$FLARE_MODE ($MODE_CORE_RECORD)." >&2
-  echo "Run: FLARE_MODE=$FLARE_MODE ./scripts/hyperflare-export.sh" >&2
+  echo "ERROR: No exported core recorded for MODEL=$MODEL ($MODE_CORE_RECORD)." >&2
+  if [[ "$MODEL" == "nano" ]]; then
+    echo "Run: MODEL=nano FLARE_MODE=$FLARE_MODE ./scripts/hyperflare-export.sh" >&2
+  else
+    echo "Run: MODEL=glimmer GLIMMER_KV_DTYPE=$GLIMMER_KV_DTYPE ./scripts/hyperflare-export.sh" >&2
+  fi
   echo "(Or pass an explicit core path via FLARE_PACKAGE=/path/to/model.safetensors)" >&2
   exit 1
 fi
 
-case "$FLARE_MODE" in
-  OPT3) DEFAULT_K=7 ;;
-  *)    DEFAULT_K=3 ;;
-esac
 if [[ -z "${MTP_DRAFT_TOKENS:-}" && -f "$MODE_MTP_RECORD" ]]; then
   RECORDED_K="$(head -n 1 "$MODE_MTP_RECORD" | tr -d '\r\n')"
   if [[ "$RECORDED_K" =~ ^[0-9]+$ ]]; then
     DEFAULT_K="$RECORDED_K"
   fi
 fi
-MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-$DEFAULT_K}"
+DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-$DEFAULT_K}"
 
-# Stop any existing HyperFlare unit first
-systemctl --user stop "${FLARE_SERVICE}.service" >/dev/null 2>&1 || true
-systemctl --user reset-failed "${FLARE_SERVICE}.service" >/dev/null 2>&1 || true
+# Stop any existing HyperFlare service first (makes model switching 1 command)
+for svc in "$FLARE_SERVICE" "nemochonk-hyperflare"; do
+  systemctl --user stop "${svc}.service" >/dev/null 2>&1 || true
+  systemctl --user reset-failed "${svc}.service" >/dev/null 2>&1 || true
+done
 
 CMD=(
   "$FLARE_BIN" run "$PACKAGE"
@@ -76,7 +102,7 @@ CMD=(
   --port "$PORT"
   --served-model-name "$SERVED_MODEL_NAME"
   --scheduler-policy "$FLARE_SCHEDULER_POLICY"
-  --mtp-draft-tokens "$MTP_DRAFT_TOKENS"
+  --mtp-draft-tokens "$DRAFT_TOKENS"
 )
 
 # Local development-signed cores require explicit publisher approval on unattended
@@ -130,9 +156,10 @@ if [[ -n "${EXTRA_FLARE_ARGS:-}" ]]; then
 fi
 
 echo "Starting HyperFlare (${FLARE_SERVICE}.service)..."
+echo "  Model:   $MODEL ($RECORD_KEY) -> $SERVED_MODEL_NAME"
 echo "  Package: $PACKAGE"
-echo "  Mode:    $FLARE_MODE (MTP k=$MTP_DRAFT_TOKENS, mem=$FLARE_MEMORY_LIMIT)"
-echo "  Listen:  http://${HOST}:${PORT}/v1 (model: ${SERVED_MODEL_NAME})"
+echo "  Config:  drafts=$DRAFT_TOKENS, mem=$FLARE_MEMORY_LIMIT"
+echo "  Listen:  http://${HOST}:${PORT}/v1"
 
 systemd-run --user --unit="$FLARE_SERVICE" --collect \
   --property=LimitMEMLOCK=infinity \
@@ -144,7 +171,7 @@ if [[ -n "$API_KEY" ]]; then
   CURL_AUTH=(-H "Authorization: Bearer ${API_KEY}")
 fi
 
-echo "Waiting for HyperFlare on http://${PROBE_HOST}:${PORT}/v1/models (usually ~20-45s)..."
+echo "Waiting for HyperFlare on http://${PROBE_HOST}:${PORT}/v1/models (usually ~15-45s)..."
 MAX_WAIT=180
 ELAPSED=0
 while (( ELAPSED < MAX_WAIT )); do
