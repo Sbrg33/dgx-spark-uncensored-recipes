@@ -130,16 +130,22 @@ for tool in git cargo uv nvcc protoc cmake ninja pkg-config systemd-run; do
 done
 if (( ${#MISSING_FLARE[@]} == 0 )); then
   ok "NVIDIA HyperFlare build tools present (git, cargo, uv, nvcc, protoc, cmake, ninja, pkg-config, systemd-run)"
+  CARGO_VER="$(cargo --version 2>/dev/null | awk '{print $2}')"
+  CARGO_MAJOR="${CARGO_VER%%.*}"
+  CARGO_MINOR="${CARGO_VER#*.}"; CARGO_MINOR="${CARGO_MINOR%%.*}"
+  if [[ "$CARGO_MAJOR" =~ ^[0-9]+$ && "$CARGO_MINOR" =~ ^[0-9]+$ ]] && (( CARGO_MAJOR < 1 || (CARGO_MAJOR == 1 && CARGO_MINOR < 88) )); then
+    warn "cargo ${CARGO_VER} is older than 1.88 (required by NVIDIA/hyperflare-inference edition 2024). Run ./scripts/install-deps.sh or 'rustup update stable'."
+  fi
   if ! pkg-config --exists openssl liburing 2>/dev/null; then
-    warn "Missing libssl-dev and/or liburing-dev headers for HyperFlare (install: sudo apt-get install -y libssl-dev liburing-dev python3-dev)"
+    warn "Missing libssl-dev and/or liburing-dev headers for HyperFlare (run ./scripts/install-deps.sh or: sudo apt-get install -y libssl-dev liburing-dev python3-dev)"
   fi
   if command -v python3 >/dev/null 2>&1; then
     if ! python3 -c 'import pathlib, sysconfig, sys; sys.exit(0 if (pathlib.Path(sysconfig.get_paths()["include"]) / "Python.h").is_file() else 1)' 2>/dev/null; then
-      warn "System python3-dev (Python.h) not found; install with 'sudo apt-get install -y python3-dev' if uv uses system Python to build flare-heliopause"
+      warn "System python3-dev (Python.h) not found; run ./scripts/install-deps.sh or 'sudo apt-get install -y python3-dev' if uv uses system Python to build flare-heliopause"
     fi
   fi
 else
-  warn "Missing HyperFlare build tool(s): ${MISSING_FLARE[*]} (only needed for NVIDIA HyperFlare; install system deps with: sudo apt-get install -y build-essential protobuf-compiler cmake ninja-build pkg-config libssl-dev python3-dev liburing-dev)"
+  warn "Missing HyperFlare build tool(s): ${MISSING_FLARE[*]} (only needed for NVIDIA HyperFlare; install automatically with ./scripts/install-deps.sh)"
 fi
 
 if command -v systemctl >/dev/null 2>&1; then

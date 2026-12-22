@@ -4,6 +4,14 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Ensure common user/CUDA toolchains are on PATH in non-login and agent subshells.
+for _p in "${CUDA_HOME:-/usr/local/cuda}/bin" "$HOME/.cargo/bin" "$HOME/.local/bin"; do
+  if [[ -d "$_p" && ":$PATH:" != *":$_p:"* ]]; then
+    export PATH="$_p:$PATH"
+  fi
+done
+unset _p
+
 # Load .env with standard precedence: CLI env vars > .env > script defaults.
 if [[ -f "$REPO_ROOT/.env" ]]; then
   while IFS= read -r _line || [[ -n "$_line" ]]; do

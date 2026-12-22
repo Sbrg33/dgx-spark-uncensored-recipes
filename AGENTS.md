@@ -15,8 +15,13 @@ This repository sets up **two uncensored multimodal models** on a **single 128 G
 
 ---
 
-## Step 1: Preflight Check
-Run (pass `MODEL=all` when setting up both models, or `MODEL=nano` / `MODEL=glimmer`):
+## Step 1: Prerequisites & Preflight Check
+On a fresh DGX Spark, optionally install missing HyperFlare build headers, `uv`, `hf` CLI, and Rust `>= 1.88` in one idempotent command (skips anything already installed; never touches weights, Docker, or CUDA/drivers):
+```bash
+./scripts/install-deps.sh
+```
+
+Then run preflight (pass `MODEL=all` when setting up both models, or `MODEL=nano` / `MODEL=glimmer`):
 ```bash
 MODEL=all ./scripts/preflight.sh
 ```
@@ -28,7 +33,7 @@ Check the output carefully:
 * **Headless SSH / `systemd --user` (HyperFlare):** If `preflight.sh` warns `Linger=no`, recommend `sudo loginctl enable-linger "$USER"` so the background HyperFlare service survives SSH disconnect.
 
 ## Step 2: Download Model Weights
-Ensure `hf` or `huggingface-cli` is installed (if missing: `uv tool install huggingface-hub` or `python3 -m pip install -U huggingface_hub`).
+Ensure `hf` or `huggingface-cli` is installed (`./scripts/install-deps.sh` installs it automatically, or run `uv tool install huggingface-hub`).
 
 Run whichever the user wants:
 ```bash

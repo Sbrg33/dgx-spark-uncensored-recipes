@@ -24,10 +24,11 @@ Clean, high-quality serving setup for **two uncensored multimodal flagship model
 
 ---
 
-## Step 1: Preflight & Download Weights (Shared by Both Engines)
+## Step 1: Install Prerequisites (Optional), Preflight & Download Weights
 
 ```bash
-cp .env.example .env            # optional customization
+cp .env.example .env              # optional customization
+./scripts/install-deps.sh         # optional: installs missing apt headers, uv, hf CLI, Rust >= 1.88
 MODEL=all ./scripts/preflight.sh  # checks 128 GB RAM, GB10, driver, disk for both models, tools
 
 # Download one model or both:
@@ -92,6 +93,17 @@ Both engines expose the same OpenAI-compatible API at `http://<spark-ip>:8000/v1
 
 * **Mistral 5 Nano (`nemochonk-nano`):** `temperature=1.0`, `top_p=1.0`, `min_p=0.005`, `reasoning_effort="high"`, `max_tokens >= 4096`.
 * **Muse Glimmer 1.5 (`muse-glimmer-1.5`):** `temperature=1.0`, `top_p=0.95`, `top_k=64`, `reasoning_effort="high"` *(or `"xhigh"`)*, `max_tokens >= 4096`.
+
+## Updating to Latest Upstream Engines (Keeps Downloaded Weights)
+Both HyperFlare and vLLM push frequent SM121 / GB10 fixes. To update without re-downloading model weights:
+```bash
+# Update NVIDIA HyperFlare + hyperflare-recipes + FlashInfer main (re-export if core/kernel format changed):
+./scripts/hyperflare-build.sh
+MODEL=nano    ./scripts/hyperflare-export.sh   # and/or MODEL=glimmer ./scripts/hyperflare-export.sh
+
+# Update Official vLLM Nightly (scripts/start.sh pulls nightly automatically by default):
+MODEL=nano    ./scripts/start.sh               # or MODEL=glimmer ./scripts/start.sh
+```
 
 ## Security Note
 By default, both engines bind `0.0.0.0:8000` with no authentication for easy home-LAN use. On shared or untrusted networks, set a strong `API_KEY` in `.env` (honored by HyperFlare, vLLM, and Docker Compose) or bind `HOST=127.0.0.1` and access over SSH tunnel / Tailscale.
