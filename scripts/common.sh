@@ -4,11 +4,31 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Load .env with standard precedence: CLI env vars > .env > script defaults.
 if [[ -f "$REPO_ROOT/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$REPO_ROOT/.env"
-  set +a
+  while IFS= read -r _line || [[ -n "$_line" ]]; do
+    _line="${_line%$'\r'}"
+    [[ "$_line" =~ ^[[:space:]]*(#|$) ]] && continue
+    _line="${_line#export }"
+    if [[ "$_line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      _k="${BASH_REMATCH[1]}"
+      _v="${BASH_REMATCH[2]}"
+      if [[ -z "${!_k+x}" ]]; then
+        if [[ "$_v" =~ ^\"(.*)\"$ ]]; then
+          _v="${BASH_REMATCH[1]}"
+          _v="${_v//\$HOME/$HOME}"
+          _v="${_v//\$\{HOME\}/$HOME}"
+        elif [[ "$_v" =~ ^\'(.*)\'$ ]]; then
+          _v="${BASH_REMATCH[1]}"
+        else
+          _v="${_v//\$HOME/$HOME}"
+          _v="${_v//\$\{HOME\}/$HOME}"
+        fi
+        export "$_k=$_v"
+      fi
+    fi
+  done < "$REPO_ROOT/.env"
+  unset _line _k _v
 fi
 
 _abs_path() {

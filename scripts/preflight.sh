@@ -84,12 +84,17 @@ CHECK_PATH="$MODEL_DIR"
 while [[ ! -d "$CHECK_PATH" ]]; do
   CHECK_PATH="$(dirname "$CHECK_PATH")"
 done
+case "$MODEL" in
+  glimmer) NEED_GB=25 ;;
+  all)     NEED_GB=100 ;;
+  *)       NEED_GB=75 ;;
+esac
 FREE_GB="$(df -BG "$CHECK_PATH" 2>/dev/null | awk 'NR==2 {gsub(/G/,"",$4); print $4}' || true)"
 if [[ -n "$FREE_GB" && "$FREE_GB" =~ ^[0-9]+$ ]]; then
-  if (( FREE_GB >= 75 )); then
-    ok "Disk space at $CHECK_PATH: ${FREE_GB} GB free (~63 GB needed for nano, ~19 GB for glimmer, ~100 GB for both + build)"
+  if (( FREE_GB >= NEED_GB )); then
+    ok "Disk space at $CHECK_PATH: ${FREE_GB} GB free (>= ${NEED_GB} GB needed for MODEL=$MODEL)"
   else
-    warn "Only ${FREE_GB} GB free at $CHECK_PATH (~63.3 GB needed for nano, ~19.3 GB for glimmer; verify if weights are already downloaded)"
+    warn "Only ${FREE_GB} GB free at $CHECK_PATH (${NEED_GB} GB recommended for MODEL=$MODEL; verify if weights are already downloaded)"
   fi
 fi
 

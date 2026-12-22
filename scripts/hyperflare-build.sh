@@ -58,4 +58,4 @@ fi
 echo "[OK] Official upstream NVIDIA HyperFlare stack built under $FLARE_ROOT."
 echo "  flare binary: $FLARE_ROOT/hyperflare/flare-cli/target/release/flare"
 echo "  ignition CLI: $FLARE_ROOT/recipes/.venv/bin/ignition"
-echo "Next step: ./scripts/hyperflare-export.sh"
+echo "Next step: MODEL=nano ./scripts/hyperflare-export.sh  (and/or MODEL=glimmer ./scripts/hyperflare-export.sh)"
