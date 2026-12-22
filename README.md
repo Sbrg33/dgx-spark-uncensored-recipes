@@ -93,6 +93,9 @@ Both engines expose the same OpenAI-compatible API at `http://<spark-ip>:8000/v1
 * **Mistral 5 Nano (`nemochonk-nano`):** `temperature=1.0`, `top_p=1.0`, `min_p=0.005`, `reasoning_effort="high"`, `max_tokens >= 4096`.
 * **Muse Glimmer 1.5 (`muse-glimmer-1.5`):** `temperature=1.0`, `top_p=0.95`, `top_k=64`, `reasoning_effort="high"` *(or `"xhigh"`)*, `max_tokens >= 4096`.
 
+## Security Note
+By default, both engines bind `0.0.0.0:8000` with no authentication for easy home-LAN use. On shared or untrusted networks, set a strong `API_KEY` in `.env` (honored by HyperFlare, vLLM, and Docker Compose) or bind `HOST=127.0.0.1` and access over SSH tunnel / Tailscale.
+
 ## Troubleshooting
 * **vLLM `cudaErrorUnsupportedPtxVersion`:** Driver is `< 595` (R580 fails on `cu132` PTX). Update DGX OS / driver to **R595+ (verified 620.x)** — or for Muse Glimmer 1.5 only, vLLM also publishes a CUDA 13.0 image `IMAGE=vllm/vllm-openai:muse-glimmer-15`.
 * **HyperFlare stops when you close SSH:** Enable user lingering once: `sudo loginctl enable-linger "$USER"`.
