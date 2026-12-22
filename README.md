@@ -99,6 +99,10 @@ Both engines expose the same OpenAI-compatible API at `http://<spark-ip>:8000/v1
 * **Why are `abliteration_edit.safetensors` / `oblique-ablation.safetensors` excluded?** Both abliterations are already baked into the weight shards; those small files are researcher metadata that can confuse engines scanning `*.safetensors`.
 
 ## Credits & Licenses
-* **This recipe repository:** MIT License ([`LICENSE`](LICENSE)).
-* **HyperFlare engine & official recipes:** Upstream [`NVIDIA/hyperflare-inference`](https://github.com/NVIDIA/hyperflare-inference) and [`local-inference-lab/hyperflare-recipes`](https://github.com/local-inference-lab/hyperflare-recipes) (Apache 2.0).
-* **Model weights:** Governed by their respective upstream licenses (`Mistral 5 Ecosystem Open-Weight License` for Nano; `Apache 2.0` for Muse Glimmer 1.5).
+* **This setup repository:** MIT License ([`LICENSE`](LICENSE)). Contains only orchestration scripts and documentation — no model weights or proprietary engine code are redistributed here.
+* **Mistral 5 Nano base model:** [Mistral AI](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) & NVIDIA (*Mistral 5 Ecosystem Open-Weight License*).
+* **Mistral 5 Nano uncensored checkpoint:** [OpenUncensored](https://huggingface.co/OpenUncensored/NemoChonk-Nano-95B-A7B-Uncensored) (*Mistral 5 Ecosystem Open-Weight License*).
+* **Muse Glimmer 1.5 base model & DFlash-2 assistant:** [Meta Superintelligence Labs](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4) & [`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant) (*Apache 2.0*).
+* **Muse Glimmer 1.5 NVFP4 abliterated checkpoint:** [`satellitedown`](https://huggingface.co/satellitedown/Muse-Glimmer-1.5-30B-NVFP4-Abliterated) (*Apache 2.0*).
+* **NVIDIA HyperFlare, recipes & FlashInfer `b12x`:** [`NVIDIA/hyperflare-inference`](https://github.com/NVIDIA/hyperflare-inference), [`local-inference-lab/hyperflare-recipes`](https://github.com/local-inference-lab/hyperflare-recipes), [`local-inference-lab/flashinfer`](https://github.com/local-inference-lab/flashinfer), and Flare community contributors (*Apache 2.0*). Single-Spark `OPT1`/`OPT2a`/`OPT3` tuning presets and reference speed benchmarks inspired by [`sxuff/mistral5-nano-single-spark`](https://github.com/sxuff/mistral5-nano-single-spark) (whose optimizations were subsequently merged upstream).
+* **vLLM Nightly & DGX Spark serving recipes:** [vLLM Project](https://github.com/vllm-project/vllm) and contributors (*Apache 2.0*).
