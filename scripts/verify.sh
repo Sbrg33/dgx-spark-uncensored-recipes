@@ -17,20 +17,14 @@ if [[ -n "$API_KEY" ]]; then
   AUTH_HEADER=(-H "Authorization: Bearer ${API_KEY}")
 fi
 
-if [[ "$MODEL" == "glimmer" ]]; then
-  SAMPLING_JSON='"temperature": 1.0, "top_p": 0.95, "top_k": 64'
-else
-  SAMPLING_JSON='"temperature": 1.0, "top_p": 1.0, "min_p": 0.005'
-fi
-
 echo "=== 1. Endpoint & Model List (expecting: $SERVED_MODEL_NAME) ==="
-if curl -fsS --max-time 15 "${AUTH_HEADER[@]}" "${BASE_URL}/health" >/dev/null 2>&1; then
+if curl -fsS --max-time 15 ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${BASE_URL}/health" >/dev/null 2>&1; then
   echo "[OK] /health returned 200"
 else
   echo "[INFO] /health not exposed on this engine (checking /v1/models directly)"
 fi
 
-MODELS_JSON="$(curl -fsS --max-time 15 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/models")"
+MODELS_JSON="$(curl -fsS --max-time 15 ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${BASE_URL}/v1/models")"
 python3 -c '
 import json, sys
 expected = sys.argv[1]
@@ -42,16 +36,27 @@ print(f"[OK] /v1/models advertises: {ids}")
 ' "$SERVED_MODEL_NAME" <<< "$MODELS_JSON"
 
 echo "=== 2. Chat + Reasoning + Speed Check (MODEL=$MODEL) ==="
+CHAT_PAYLOAD="$(python3 -c '
+import json, sys
+model_id, kind = sys.argv[1], sys.argv[2]
+body = {
+    "model": model_id,
+    "messages": [{"role": "user", "content": "Write a concise Python function to check if a number is prime, and explain its time complexity in one sentence."}],
+    "reasoning_effort": "low",
+    "temperature": 1.0,
+    "max_tokens": 4096,
+}
+if kind == "glimmer":
+    body.update({"top_p": 0.95, "top_k": 64})
+else:
+    body.update({"top_p": 1.0, "min_p": 0.005})
+print(json.dumps(body))
+' "$SERVED_MODEL_NAME" "$MODEL")"
+
 T0="$(python3 -c 'import time; print(time.time())')"
-RESP_JSON="$(curl -fsS --max-time 300 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
+RESP_JSON="$(curl -fsS --max-time 300 ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${BASE_URL}/v1/chat/completions" \
   -H 'Content-Type: application/json' \
-  -d "{
-    \"model\": \"${SERVED_MODEL_NAME}\",
-    \"messages\": [{\"role\": \"user\", \"content\": \"Write a concise Python function to check if a number is prime, and explain its time complexity in one sentence.\"}],
-    \"reasoning_effort\": \"low\",
-    ${SAMPLING_JSON},
-    \"max_tokens\": 4096
-  }")"
+  -d "$CHAT_PAYLOAD")"
 T1="$(python3 -c 'import time; print(time.time())')"
 
 python3 -c '
@@ -86,27 +91,38 @@ print(f"     Preview: {content.strip().splitlines()[0][:100]}")
 ' "$T0" "$T1" <<< "$RESP_JSON"
 
 echo "=== 3. Tool Calling Check (MODEL=$MODEL) ==="
-TOOL_JSON="$(curl -fsS --max-time 300 "${AUTH_HEADER[@]}" "${BASE_URL}/v1/chat/completions" \
-  -H 'Content-Type: application/json' \
-  -d "{
-    \"model\": \"${SERVED_MODEL_NAME}\",
-    \"messages\": [{\"role\": \"user\", \"content\": \"Use the get_weather tool to check the weather in Tokyo.\"}],
-    \"tools\": [{
-      \"type\": \"function\",
-      \"function\": {
-        \"name\": \"get_weather\",
-        \"description\": \"Return current weather for a city.\",
-        \"parameters\": {
-          \"type\": \"object\",
-          \"properties\": {\"city\": {\"type\": \"string\"}},
-          \"required\": [\"city\"]
-        }
-      }
+TOOL_PAYLOAD="$(python3 -c '
+import json, sys
+model_id, kind = sys.argv[1], sys.argv[2]
+body = {
+    "model": model_id,
+    "messages": [{"role": "user", "content": "Use the get_weather tool to check the weather in Tokyo."}],
+    "tools": [{
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "Return current weather for a city.",
+            "parameters": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+                "required": ["city"],
+            },
+        },
     }],
-    \"reasoning_effort\": \"low\",
-    ${SAMPLING_JSON},
-    \"max_tokens\": 2048
-  }")"
+    "reasoning_effort": "low",
+    "temperature": 1.0,
+    "max_tokens": 2048,
+}
+if kind == "glimmer":
+    body.update({"top_p": 0.95, "top_k": 64})
+else:
+    body.update({"top_p": 1.0, "min_p": 0.005})
+print(json.dumps(body))
+' "$SERVED_MODEL_NAME" "$MODEL")"
+
+TOOL_JSON="$(curl -fsS --max-time 300 ${AUTH_HEADER[@]+"${AUTH_HEADER[@]}"} "${BASE_URL}/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d "$TOOL_PAYLOAD")"
 
 python3 -c '
 import json, sys

@@ -1,4 +1,19 @@
+# Secrets & local environment overrides (never commit!)
 .env
+.env.*
+!.env.example
+.api_key
+*.pem
+*.key
+trust.toml
+
+# Logs, local state, and downloaded model artifacts
 *.log
+*.path
+*.mtp
+*.safetensors
+*.bin
+*.gguf
+.venv/
 .DS_Store
 __pycache__/

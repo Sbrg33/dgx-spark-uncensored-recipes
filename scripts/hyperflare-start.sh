@@ -181,7 +181,7 @@ while (( ELAPSED < MAX_WAIT )); do
     journalctl --user -u "${FLARE_SERVICE}.service" -n 60 --no-pager >&2 || true
     exit 1
   fi
-  if curl -fsS --max-time 5 "${CURL_AUTH[@]}" "http://${PROBE_HOST}:${PORT}/v1/models" >/dev/null 2>&1; then
+  if curl -fsS --max-time 5 ${CURL_AUTH[@]+"${CURL_AUTH[@]}"} "http://${PROBE_HOST}:${PORT}/v1/models" >/dev/null 2>&1; then
     CLEANUP_API_KEY=0
     echo "[OK] HyperFlare is ready at http://${PROBE_HOST}:${PORT}/v1 (model: ${SERVED_MODEL_NAME}) in ${ELAPSED}s!"
     echo "Follow logs with: journalctl --user -u ${FLARE_SERVICE}.service -f"
